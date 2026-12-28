@@ -1,0 +1,356 @@
+package com.soccertv.app.data
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.io.OutputStream
+import java.net.Inet4Address
+import java.net.NetworkInterface
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.URLDecoder
+
+class WebConsoleServer(
+    private val port: Int = 8888,
+    private val repo: PlaylistRepository,
+    private val getAvailableLeagues: () -> List<String>,
+    private val getAvailableTeams: () -> List<String>,
+    private val onStateUpdated: () -> Unit
+) {
+    private var serverSocket: ServerSocket? = null
+    private var serverJob: Job? = null
+
+    fun start(scope: CoroutineScope) {
+        if (serverJob?.isActive == true) return
+        serverJob = scope.launch(Dispatchers.IO) {
+            runCatching {
+                val ss = ServerSocket(port)
+                serverSocket = ss
+                while (isActive && !ss.isClosed) {
+                    val client = ss.accept()
+                    launch(Dispatchers.IO) {
+                        handleClient(client)
+                    }
+                }
+            }
+        }
+    }
+
+    fun stop() {
+        runCatching { serverSocket?.close() }
+        serverSocket = null
+        serverJob?.cancel()
+        serverJob = null
+    }
+
+    fun getLocalIpAddress(): String {
+        runCatching {
+            val interfaces = NetworkInterface.getNetworkInterfaces() ?: return "TV_IP"
+            for (intf in interfaces) {
+                if (!intf.isUp || intf.isLoopback) continue
+                val addrs = intf.inetAddresses
+                for (addr in addrs) {
+                    if (addr is Inet4Address && !addr.isLoopbackAddress) {
+                        val ip = addr.hostAddress ?: continue
+                        if (!ip.startsWith("127.")) return ip
+                    }
+                }
+            }
+        }
+        return "TV_IP"
+    }
+
+    private suspend fun handleClient(socket: Socket) {
+        socket.use { sock ->
+            val reader = BufferedReader(InputStreamReader(sock.getInputStream()))
+            val out = sock.getOutputStream()
+
+            val requestLine = reader.readLine() ?: return
+            val parts = requestLine.split(" ")
+            if (parts.size < 2) return
+            val method = parts[0]
+            val path = parts[1].substringBefore("?")
+
+            var contentLength = 0
+            while (true) {
+                val header = reader.readLine() ?: break
+                if (header.isEmpty()) break
+                if (header.startsWith("Content-Length:", ignoreCase = true)) {
+                    contentLength = header.substringAfter(":").trim().toIntOrNull() ?: 0
+                }
+            }
+
+            var statusBanner = ""
+            if (method == "POST" && contentLength > 0) {
+                val buf = CharArray(contentLength)
+                var readTotal = 0
+                while (readTotal < contentLength) {
+                    val n = reader.read(buf, readTotal, contentLength - readTotal)
+                    if (n <= 0) break
+                    readTotal += n
+                }
+                val form = parseForm(String(buf, 0, readTotal))
+                statusBanner = handlePost(path, form)
+            }
+
+            val html = renderHtml(statusBanner)
+            writeHttpResponse(out, 200, "text/html; charset=utf-8", html)
+        }
+    }
+
+    private suspend fun handlePost(path: String, form: Map<String, String>): String {
+        return when (path) {
+            "/add-xtream" -> {
+                val name = form["name"].orEmpty()
+                val url = form["serverUrl"].orEmpty()
+                val user = form["username"].orEmpty()
+                val pass = form["password"].orEmpty()
+                if (url.isBlank() || user.isBlank() || pass.isBlank()) {
+                    "Error: Server URL, username, and password are required."
+                } else {
+                    val res = repo.addXtreamSource(name, url, user, pass)
+                    res.fold(
+                        onSuccess = {
+                            onStateUpdated()
+                            "Added Xtream source '${it.name}' (${it.channelCount} channels)."
+                        },
+                        onFailure = { "Xtream error: ${it.message}" }
+                    )
+                }
+            }
+            "/add-m3u" -> {
+                val name = form["name"].orEmpty()
+                val url = form["m3uUrl"].orEmpty()
+                if (url.isBlank()) {
+                    "Error: M3U URL is required."
+                } else {
+                    val res = repo.addM3uSource(name, url)
+                    res.fold(
+                        onSuccess = {
+                            onStateUpdated()
+                            "Added M3U '${it.name}' (${it.channelCount} channels)."
+                        },
+                        onFailure = { "M3U error: ${it.message}" }
+                    )
+                }
+            }
+            "/refresh-source" -> {
+                val id = form["id"].orEmpty()
+                val res = repo.refreshSource(id)
+                res.fold(
+                    onSuccess = {
+                        onStateUpdated()
+                        "Refreshed playlist ($it channels)."
+                    },
+                    onFailure = { "Refresh failed: ${it.message}" }
+                )
+            }
+            "/delete-source" -> {
+                val id = form["id"].orEmpty()
+                repo.removeSource(id)
+                onStateUpdated()
+                "Playlist removed."
+            }
+            "/toggle-team" -> {
+                val team = form["team"].orEmpty().trim()
+                if (team.isNotEmpty()) {
+                    repo.toggleFavoriteTeam(team)
+                    onStateUpdated()
+                }
+                "Updated favorite teams."
+            }
+            "/toggle-league" -> {
+                val league = form["league"].orEmpty().trim()
+                if (league.isNotEmpty()) {
+                    repo.toggleFavoriteLeague(league)
+                    onStateUpdated()
+                }
+                "Updated favorite leagues."
+            }
+            else -> ""
+        }
+    }
+
+    private suspend fun renderHtml(banner: String): String {
+        val sources = repo.getSources()
+        val favTeams = repo.getFavoriteTeams()
+        val favLeagues = repo.getFavoriteLeagues()
+        val allLeagues = (getAvailableLeagues() + favLeagues).distinct().sorted()
+        val allTeams = (getAvailableTeams() + favTeams).distinct().sorted()
+
+        val sb = StringBuilder()
+        sb.append(
+            """
+            <!doctype html>
+            <html>
+            <head>
+              <meta charset="utf-8" />
+              <meta name="viewport" content="width=device-width,initial-scale=1" />
+              <title>JogaTV Web Console</title>
+              <style>
+                body { font-family: -apple-system, system-ui, sans-serif; background:#0b1120; color:#f8fafc; margin:0; padding:20px; }
+                .wrap { max-width: 900px; margin: 0 auto; }
+                h1 { color:#22c55e; margin-bottom:4px; }
+                .sub { color:#94a3b8; margin-bottom:20px; }
+                .banner { background:#1e3a5f; border:1px solid #38bdf8; color:#e0f2fe; padding:12px 16px; border-radius:10px; margin-bottom:18px; }
+                .grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap:16px; }
+                .card { background:#162032; border:1px solid #243044; border-radius:14px; padding:18px; margin-bottom:16px; }
+                h2 { margin-top:0; font-size:18px; }
+                label { display:block; color:#94a3b8; font-size:13px; margin-top:10px; }
+                input[type=text], input[type=password], input[type=url] {
+                  width:100%; box-sizing:border-box; padding:10px; margin-top:4px; border-radius:8px;
+                  border:1px solid #334155; background:#0b1120; color:#fff; font-size:14px;
+                }
+                button {
+                  margin-top:14px; padding:10px 16px; border-radius:8px; border:0; cursor:pointer;
+                  background:#22c55e; color:#000; font-weight:700; font-size:14px;
+                }
+                button.sec { background:#334155; color:#fff; margin-top:0; padding:6px 12px; font-size:12px; }
+                button.del { background:#7f1d1d; color:#fecaca; margin-top:0; padding:6px 12px; font-size:12px; }
+                .row { display:flex; justify-content:space-between; align-items:center; padding:8px 0; border-bottom:1px solid #243044; }
+                .chips { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+                .chip-btn {
+                  margin-top:0; padding:7px 12px; border-radius:20px; border:1px solid #334155;
+                  background:#0b1120; color:#e2e8f0; font-weight:500; font-size:13px;
+                }
+                .chip-btn.active { background:#22c55e; color:#000; border-color:#22c55e; font-weight:700; }
+              </style>
+            </head>
+            <body>
+            <div class="wrap">
+              <h1>⚽ JogaTV Web Console</h1>
+              <div class="sub">Manage playlists, favorite teams, and favorite leagues on your TV.</div>
+            """.trimIndent()
+        )
+
+        if (banner.isNotBlank()) {
+            sb.append("<div class='banner'>${esc(banner)}</div>")
+        }
+
+        sb.append("<div class='grid'>")
+        // Xtream form
+        sb.append(
+            """
+            <div class="card">
+              <h2>Add Xtream Codes Login</h2>
+              <form method="POST" action="/add-xtream">
+                <label>Name (optional)</label><input type="text" name="name" placeholder="My IPTV" />
+                <label>Server URL</label><input type="text" name="serverUrl" placeholder="http://host:8080" required />
+                <label>Username</label><input type="text" name="username" required />
+                <label>Password</label><input type="password" name="password" required />
+                <button type="submit">Connect &amp; Load Channels</button>
+              </form>
+            </div>
+            """.trimIndent()
+        )
+        // M3U form
+        sb.append(
+            """
+            <div class="card">
+              <h2>Add M3U Playlist Link</h2>
+              <form method="POST" action="/add-m3u">
+                <label>Name (optional)</label><input type="text" name="name" placeholder="Sports M3U" />
+                <label>M3U / M3U8 URL</label><input type="url" name="m3uUrl" placeholder="http://..." required />
+                <button type="submit">Load M3U Playlist</button>
+              </form>
+            </div>
+            """.trimIndent()
+        )
+        sb.append("</div>")
+
+        // Saved playlists
+        sb.append("<div class='card'><h2>Saved Playlists (${sources.size})</h2>")
+        if (sources.isEmpty()) {
+            sb.append("<p style='color:#94a3b8'>No playlists added yet.</p>")
+        } else {
+            for (src in sources) {
+                sb.append(
+                    """
+                    <div class="row">
+                      <div><b>${esc(src.name)}</b> <span style="color:#22c55e">(${src.type.name} • ${src.channelCount} ch)</span></div>
+                      <div style="display:flex;gap:8px">
+                        <form method="POST" action="/refresh-source"><input type="hidden" name="id" value="${esc(src.id)}" /><button class="sec" type="submit">Refresh</button></form>
+                        <form method="POST" action="/delete-source"><input type="hidden" name="id" value="${esc(src.id)}" /><button class="del" type="submit">Delete</button></form>
+                      </div>
+                    </div>
+                    """.trimIndent()
+                )
+            }
+        }
+        sb.append("</div>")
+
+        // Favorite Leagues
+        sb.append("<div class='card'><h2>Favorite Leagues (${favLeagues.size})</h2>")
+        sb.append("<div class='chips'>")
+        for (lg in allLeagues) {
+            val active = lg in favLeagues
+            val cls = if (active) "chip-btn active" else "chip-btn"
+            val star = if (active) "★ " else "☆ "
+            sb.append(
+                "<form method='POST' action='/toggle-league'><input type='hidden' name='league' value='${esc(lg)}' /><button class='$cls' type='submit'>$star${esc(lg)}</button></form>"
+            )
+        }
+        sb.append("</div></div>")
+
+        // Favorite Teams
+        sb.append(
+            """
+            <div class="card">
+              <h2>Favorite Teams (${favTeams.size})</h2>
+              <form method="POST" action="/toggle-team" style="display:flex;gap:8px;align-items:center">
+                <input type="text" name="team" placeholder="Add team name (e.g. Arsenal, Real Madrid)" required style="margin-top:0" />
+                <button type="submit" style="margin-top:0;white-space:nowrap">Add / Toggle</button>
+              </form>
+              <div class="chips">
+            """.trimIndent()
+        )
+        for (tm in allTeams.take(60)) {
+            val active = tm in favTeams
+            val cls = if (active) "chip-btn active" else "chip-btn"
+            val star = if (active) "★ " else "☆ "
+            sb.append(
+                "<form method='POST' action='/toggle-team'><input type='hidden' name='team' value='${esc(tm)}' /><button class='$cls' type='submit'>$star${esc(tm)}</button></form>"
+            )
+        }
+        sb.append("</div></div>")
+
+        sb.append("</div></body></html>")
+        return sb.toString()
+    }
+
+    private fun parseForm(body: String): Map<String, String> {
+        val map = mutableMapOf<String, String>()
+        for (pair in body.split("&")) {
+            val idx = pair.indexOf('=')
+            if (idx > 0) {
+                val k = URLDecoder.decode(pair.substring(0, idx), "UTF-8")
+                val v = URLDecoder.decode(pair.substring(idx + 1), "UTF-8")
+                map[k] = v
+            }
+        }
+        return map
+    }
+
+    private fun writeHttpResponse(out: OutputStream, status: Int, contentType: String, body: String) {
+        val bytes = body.toByteArray(Charsets.UTF_8)
+        val headers = "HTTP/1.1 $status OK\r\n" +
+            "Content-Type: $contentType\r\n" +
+            "Content-Length: ${bytes.size}\r\n" +
+            "Connection: close\r\n\r\n"
+        out.write(headers.toByteArray(Charsets.US_ASCII))
+        out.write(bytes)
+        out.flush()
+    }
+
+    private fun esc(s: String): String {
+        return s.replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\"", "&quot;")
+            .replace("'", "&#39;")
+    }
+}

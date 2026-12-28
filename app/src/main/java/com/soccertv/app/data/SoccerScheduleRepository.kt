@@ -1,0 +1,348 @@
+package com.soccertv.app.data
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.time.Instant
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.concurrent.TimeUnit
+
+enum class ScheduleSource {
+    ESPN,
+    KOOORA
+}
+
+class SoccerScheduleRepository {
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+    }
+
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .build()
+
+    data class LeagueSpec(val code: String, val displayName: String)
+
+    val leagues = listOf(
+        LeagueSpec("eng.1", "Premier League"),
+        LeagueSpec("uefa.champions", "Champions League"),
+        LeagueSpec("esp.1", "La Liga"),
+        LeagueSpec("ita.1", "Serie A"),
+        LeagueSpec("ger.1", "Bundesliga"),
+        LeagueSpec("fra.1", "Ligue 1"),
+        LeagueSpec("uefa.europa", "Europa League"),
+        LeagueSpec("usa.1", "MLS"),
+        LeagueSpec("eng.fa", "FA Cup"),
+        LeagueSpec("eng.league_cup", "EFL Cup"),
+        LeagueSpec("ksa.1", "Saudi Pro League"),
+        LeagueSpec("mex.1", "Liga MX"),
+        LeagueSpec("ned.1", "Eredivisie"),
+        LeagueSpec("por.1", "Primeira Liga"),
+        LeagueSpec("eng.2", "EFL Championship"),
+        LeagueSpec("sco.1", "Scottish Premiership")
+    )
+
+    suspend fun fetchMatchesForDate(
+        date: LocalDate,
+        source: ScheduleSource = ScheduleSource.ESPN
+    ): List<SoccerMatch> = withContext(Dispatchers.IO) {
+        val today = LocalDate.now()
+        if (source == ScheduleSource.KOOORA && date == today) {
+            val koooraMatches = runCatching { fetchKoooraTodayMatches() }.getOrDefault(emptyList())
+            if (koooraMatches.isNotEmpty()) {
+                return@withContext koooraMatches
+            }
+        }
+        val espnMatches = fetchEspnMatchesForDate(date)
+        if (date == today && espnMatches.isNotEmpty()) {
+            val koooraMatches = runCatching { fetchKoooraTodayMatches() }.getOrDefault(emptyList())
+            if (koooraMatches.isNotEmpty()) {
+                return@withContext mergeKoooraBroadcasters(espnMatches, koooraMatches)
+            }
+        }
+        espnMatches
+    }
+
+    private fun mapKoooraLeagueName(arabicName: String): String {
+        val rules = listOf(
+            "الإنجليزي الممتاز" to "English Premier League",
+            "أبطال أوروبا" to "UEFA Champions League",
+            "الدوري الأوروبي" to "UEFA Europa League",
+            "المؤتمر الأوروبي" to "UEFA Conference League",
+            "الإسباني" to "Spanish LALIGA",
+            "الإيطالي" to "Italian Serie A",
+            "الألماني" to "German Bundesliga",
+            "الفرنسي" to "French Ligue 1",
+            "البرتغالي" to "Portuguese Liga",
+            "الهولندي" to "Dutch Eredivisie",
+            "السعودي" to "Saudi Pro League",
+            "روشن" to "Saudi Pro League",
+            "كأس الاتحاد الإنجليزي" to "English FA Cup",
+            "كأس الرابطة الإنجليزية" to "English Carabao Cup",
+            "الأمريكي" to "MLS",
+            "المكسيكي" to "Mexican Liga BBVA MX",
+            "التشامبيونشيب" to "English League Championship",
+            "الاسكتلندي" to "Scottish Premiership"
+        )
+        for ((needle, english) in rules) {
+            if (arabicName.contains(needle)) return english
+        }
+        return arabicName
+    }
+
+    private fun mergeKoooraBroadcasters(
+        espnMatches: List<SoccerMatch>,
+        koooraMatches: List<SoccerMatch>
+    ): List<SoccerMatch> {
+        return espnMatches.map { em ->
+            val koooraMatch = koooraMatches.firstOrNull { km ->
+                val timeClose = kotlin.math.abs(km.startTimeMs - em.startTimeMs) <= 10 * 60_000L
+                val codeMatch = (km.homeShort.equals(em.homeShort, ignoreCase = true) ||
+                    km.awayShort.equals(em.awayShort, ignoreCase = true))
+                timeClose && codeMatch
+            }
+            if (koooraMatch != null && koooraMatch.broadcasters.isNotEmpty()) {
+                em.copy(broadcasters = (em.broadcasters + koooraMatch.broadcasters).distinct())
+            } else {
+                em
+            }
+        }
+    }
+
+    private fun fetchKoooraTodayMatches(): List<SoccerMatch> {
+        val url = "https://www.kooora.com/%D9%83%D8%B1%D8%A9-%D8%A7%D9%84%D9%82%D8%AF%D9%85/%D9%85%D8%A8%D8%A7%D8%B1%D9%8A%D8%A7%D8%AA-%D8%A7%D9%84%D9%8A%D9%88%D9%85"
+        val request = Request.Builder()
+            .url(url)
+            .header(
+                "User-Agent",
+                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+            )
+            .build()
+
+        val html = client.newCall(request).execute().use { resp ->
+            if (!resp.isSuccessful) return emptyList()
+            resp.body?.string() ?: return emptyList()
+        }
+
+        val startMarker = "<script id=\"__NEXT_DATA__\""
+        val scriptStart = html.indexOf(startMarker)
+        if (scriptStart < 0) return emptyList()
+        val jsonStart = html.indexOf('>', scriptStart) + 1
+        val jsonEnd = html.indexOf("</script>", jsonStart)
+        if (jsonStart <= 0 || jsonEnd <= jsonStart) return emptyList()
+
+        val nextDataText = html.substring(jsonStart, jsonEnd)
+        val root = json.parseToJsonElement(nextDataText).jsonObject
+        val competitions = root["props"]?.jsonObject
+            ?.get("pageProps")?.jsonObject
+            ?.get("data")?.jsonArray ?: return emptyList()
+
+        val matches = mutableListOf<SoccerMatch>()
+        for (compElem in competitions) {
+            val compObj = compElem.jsonObject
+            val compInfo = compObj["competition"]?.jsonObject
+            val compId = compInfo?.get("id")?.jsonPrimitive?.contentOrNull ?: "kooora"
+            val rawCompName = compInfo?.get("name")?.jsonPrimitive?.contentOrNull ?: "Football"
+            val compName = mapKoooraLeagueName(rawCompName)
+            val matchArr = compObj["matches"]?.jsonArray ?: continue
+
+            for (mElem in matchArr) {
+                val m = mElem.jsonObject
+                val id = m["id"]?.jsonPrimitive?.contentOrNull ?: continue
+                val startDateStr = m["startDate"]?.jsonPrimitive?.contentOrNull ?: continue
+                val startMs = runCatching { Instant.parse(startDateStr).toEpochMilli() }.getOrDefault(0L)
+
+                val teamA = m["teamA"]?.jsonObject ?: continue
+                val teamB = m["teamB"]?.jsonObject ?: continue
+                val homeName = teamA["name"]?.jsonPrimitive?.contentOrNull ?: "Home"
+                val awayName = teamB["name"]?.jsonPrimitive?.contentOrNull ?: "Away"
+                val homeShort = teamA["codeName"]?.jsonPrimitive?.contentOrNull ?: homeName
+                val awayShort = teamB["codeName"]?.jsonPrimitive?.contentOrNull ?: awayName
+                val homeLogo = teamA["image"]?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull ?: ""
+                val awayLogo = teamB["image"]?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull ?: ""
+
+                val scoreObj = m["score"] as? JsonObject
+                val homeScore = scoreObj?.get("teamA")?.jsonPrimitive?.intOrNull?.toString() ?: ""
+                val awayScore = scoreObj?.get("teamB")?.jsonPrimitive?.intOrNull?.toString() ?: ""
+
+                val rawStatus = m["status"]?.jsonPrimitive?.contentOrNull ?: "FIXTURE"
+                val periodObj = m["period"] as? JsonObject
+                val periodType = periodObj?.get("type")?.jsonPrimitive?.contentOrNull
+                val minute = periodObj?.get("minute")?.jsonPrimitive?.intOrNull
+
+                val statusState = when (rawStatus) {
+                    "LIVE" -> "in"
+                    "RESULT" -> "post"
+                    else -> "pre"
+                }
+                val statusDetail = when (rawStatus) {
+                    "LIVE" -> when (periodType) {
+                        "HALF_TIME" -> "HT"
+                        "EXTRA_TIME_HALF_TIME" -> "ET HT"
+                        "PENALTIES" -> "PEN"
+                        else -> if (minute != null) "$minute'" else "LIVE"
+                    }
+                    "RESULT" -> "FT"
+                    else -> ""
+                }
+
+                val broadcasters = mutableListOf<String>()
+                m["tvChannels"]?.jsonArray?.forEach { chElem ->
+                    chElem.jsonObject["name"]?.jsonPrimitive?.contentOrNull
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { broadcasters.add(it) }
+                }
+
+                matches.add(
+                    SoccerMatch(
+                        id = id,
+                        leagueCode = compId,
+                        leagueName = compName,
+                        homeTeam = homeName,
+                        awayTeam = awayName,
+                        homeShort = homeShort,
+                        awayShort = awayShort,
+                        homeLogo = homeLogo,
+                        awayLogo = awayLogo,
+                        homeScore = homeScore,
+                        awayScore = awayScore,
+                        startTimeMs = startMs,
+                        statusState = statusState,
+                        statusDetail = statusDetail,
+                        broadcasters = broadcasters.distinct()
+                    )
+                )
+            }
+        }
+
+        return matches
+            .distinctBy { it.id }
+            .sortedWith(compareBy<SoccerMatch> {
+                when (it.statusState) {
+                    "in" -> 0
+                    "pre" -> 1
+                    else -> 2
+                }
+            }.thenBy { it.startTimeMs })
+    }
+
+    private suspend fun fetchEspnMatchesForDate(date: LocalDate): List<SoccerMatch> = withContext(Dispatchers.IO) {
+        val dateParam = date.format(DateTimeFormatter.BASIC_ISO_DATE)
+        val deferred = leagues.map { league ->
+            async {
+                runCatching { fetchLeagueMatches(league, dateParam) }.getOrDefault(emptyList())
+            }
+        }
+        deferred.awaitAll()
+            .flatten()
+            .distinctBy { it.id }
+            .sortedWith(compareBy<SoccerMatch> {
+                when (it.statusState) {
+                    "in" -> 0
+                    "pre" -> 1
+                    else -> 2
+                }
+            }.thenBy { it.startTimeMs })
+    }
+
+    private fun fetchLeagueMatches(league: LeagueSpec, dateParam: String): List<SoccerMatch> {
+        val url = "https://site.api.espn.com/apis/site/v2/sports/soccer/${league.code}/scoreboard?dates=$dateParam"
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", "SoccerTV/1.0")
+            .build()
+
+        val body = client.newCall(request).execute().use { resp ->
+            if (!resp.isSuccessful) return emptyList()
+            resp.body?.string() ?: return emptyList()
+        }
+
+        val root = json.parseToJsonElement(body).jsonObject
+        val leagueTitle = root["leagues"]?.jsonArray?.firstOrNull()?.jsonObject
+            ?.get("name")?.jsonPrimitive?.contentOrNull ?: league.displayName
+        val events = root["events"]?.jsonArray ?: return emptyList()
+
+        val matches = mutableListOf<SoccerMatch>()
+        for (eventElem in events) {
+            val event = eventElem.jsonObject
+            val id = event["id"]?.jsonPrimitive?.contentOrNull ?: continue
+            val dateStr = event["date"]?.jsonPrimitive?.contentOrNull ?: continue
+            val startMs = runCatching { Instant.parse(dateStr).toEpochMilli() }.getOrDefault(0L)
+
+            val comp = event["competitions"]?.jsonArray?.firstOrNull()?.jsonObject ?: continue
+            val competitors = comp["competitors"]?.jsonArray ?: continue
+            val homeObj = competitors.firstOrNull {
+                it.jsonObject["homeAway"]?.jsonPrimitive?.contentOrNull == "home"
+            }?.jsonObject ?: competitors.getOrNull(0)?.jsonObject ?: continue
+            val awayObj = competitors.firstOrNull {
+                it.jsonObject["homeAway"]?.jsonPrimitive?.contentOrNull == "away"
+            }?.jsonObject ?: competitors.getOrNull(1)?.jsonObject ?: continue
+
+            val homeTeamObj = homeObj["team"]?.jsonObject ?: continue
+            val awayTeamObj = awayObj["team"]?.jsonObject ?: continue
+
+            val homeName = homeTeamObj["displayName"]?.jsonPrimitive?.contentOrNull
+                ?: homeTeamObj["name"]?.jsonPrimitive?.contentOrNull ?: "Home"
+            val awayName = awayTeamObj["displayName"]?.jsonPrimitive?.contentOrNull
+                ?: awayTeamObj["name"]?.jsonPrimitive?.contentOrNull ?: "Away"
+            val homeShort = homeTeamObj["shortDisplayName"]?.jsonPrimitive?.contentOrNull ?: homeName
+            val awayShort = awayTeamObj["shortDisplayName"]?.jsonPrimitive?.contentOrNull ?: awayName
+            val homeLogo = homeTeamObj["logo"]?.jsonPrimitive?.contentOrNull ?: ""
+            val awayLogo = awayTeamObj["logo"]?.jsonPrimitive?.contentOrNull ?: ""
+
+            val homeScore = homeObj["score"]?.jsonPrimitive?.contentOrNull ?: ""
+            val awayScore = awayObj["score"]?.jsonPrimitive?.contentOrNull ?: ""
+
+            val statusObj = comp["status"]?.jsonObject ?: event["status"]?.jsonObject
+            val statusType = statusObj?.get("type")?.jsonObject
+            val statusState = statusType?.get("state")?.jsonPrimitive?.contentOrNull ?: "pre"
+            val statusDetail = statusType?.get("shortDetail")?.jsonPrimitive?.contentOrNull ?: ""
+
+            val broadcasters = mutableSetOf<String>()
+            comp["broadcasts"]?.jsonArray?.forEach { b ->
+                b.jsonObject["names"]?.jsonArray?.forEach { n ->
+                    n.jsonPrimitive.contentOrNull?.takeIf { it.isNotBlank() }?.let { broadcasters.add(it) }
+                }
+            }
+            comp["geoBroadcasts"]?.jsonArray?.forEach { gb ->
+                gb.jsonObject["media"]?.jsonObject?.get("shortName")?.jsonPrimitive?.contentOrNull
+                    ?.takeIf { it.isNotBlank() }?.let { broadcasters.add(it) }
+            }
+
+            matches.add(
+                SoccerMatch(
+                    id = id,
+                    leagueCode = league.code,
+                    leagueName = leagueTitle,
+                    homeTeam = homeName,
+                    awayTeam = awayName,
+                    homeShort = homeShort,
+                    awayShort = awayShort,
+                    homeLogo = homeLogo,
+                    awayLogo = awayLogo,
+                    homeScore = homeScore,
+                    awayScore = awayScore,
+                    startTimeMs = startMs,
+                    statusState = statusState,
+                    statusDetail = statusDetail,
+                    broadcasters = broadcasters.toList()
+                )
+            )
+        }
+        return matches
+    }
+}

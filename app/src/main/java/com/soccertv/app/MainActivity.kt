@@ -1,0 +1,1487 @@
+package com.soccertv.app
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.viewModels
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SportsSoccer
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.soccertv.app.data.Channel
+import com.soccertv.app.data.ChannelMatcher
+import com.soccertv.app.data.MatchedChannel
+import com.soccertv.app.data.PlaylistSource
+import com.soccertv.app.data.ScheduleSource
+import com.soccertv.app.data.SoccerMatch
+import com.soccertv.app.data.SourceType
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+private val BgDark = Color(0xFF0B1120)
+private val CardDark = Color(0xFF162032)
+private val CardFocused = Color(0xFF1E2D45)
+private val AccentGreen = Color(0xFF22C55E)
+private val FocusCyan = Color(0xFF38BDF8)
+private val LiveRed = Color(0xFFEF4444)
+private val GoldStar = Color(0xFFFACC15)
+private val MutedText = Color(0xFF94A3B8)
+
+class MainActivity : ComponentActivity() {
+
+    private val viewModel: MainViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    background = BgDark,
+                    surface = CardDark,
+                    primary = AccentGreen,
+                    onPrimary = Color.Black,
+                    onBackground = Color.White,
+                    onSurface = Color.White
+                )
+            ) {
+                Surface(modifier = Modifier.fillMaxSize(), color = BgDark) {
+                    SoccerTvApp(viewModel)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SoccerTvApp(viewModel: MainViewModel) {
+    val state by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
+
+    if (state.isInitializing) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(BgDark),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(
+                    imageVector = Icons.Default.SportsSoccer,
+                    contentDescription = null,
+                    tint = AccentGreen,
+                    modifier = Modifier.size(64.dp)
+                )
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    text = "JogaTV",
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+                Spacer(Modifier.height(18.dp))
+                CircularProgressIndicator(color = AccentGreen, strokeWidth = 3.dp)
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "Loading channels & live matches...",
+                    color = MutedText,
+                    fontSize = 14.sp
+                )
+            }
+        }
+        return
+    }
+
+    if (state.selectedMatch != null) {
+        BackHandler { viewModel.closeMatch() }
+        MatchDetailScreen(
+            match = state.selectedMatch!!,
+            matchedChannels = state.matchedChannels,
+            isMatchingChannels = state.isMatchingChannels,
+            allChannels = state.channels,
+            favoriteTeams = state.favoriteTeams,
+            onToggleFavorite = { viewModel.toggleFavoriteTeam(it) },
+            onPlayChannel = { ch, list, idx -> PlayerActivity.launch(context, ch.streamUrl, ch.name, list, idx) },
+            onBack = { viewModel.closeMatch() }
+        )
+        return
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 28.dp, vertical = 20.dp)
+    ) {
+        // Top Navigation Bar
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.SportsSoccer,
+                    contentDescription = null,
+                    tint = AccentGreen,
+                    modifier = Modifier.size(32.dp)
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = "JogaTV",
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+                if (state.channels.isNotEmpty()) {
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = "${state.channels.size} channels",
+                        fontSize = 13.sp,
+                        color = AccentGreen,
+                        modifier = Modifier
+                            .background(AccentGreen.copy(alpha = 0.15f), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                NavTabButton("Matches", Icons.Default.SportsSoccer, state.selectedTab == AppTab.MATCHES) {
+                    viewModel.selectTab(AppTab.MATCHES)
+                }
+                NavTabButton("Favorites (${state.favoriteTeams.size})", Icons.Default.Star, state.selectedTab == AppTab.FAVORITES) {
+                    viewModel.selectTab(AppTab.FAVORITES)
+                }
+                NavTabButton("Channels", Icons.Default.LiveTv, state.selectedTab == AppTab.CHANNELS) {
+                    viewModel.selectTab(AppTab.CHANNELS)
+                }
+                NavTabButton("Settings", Icons.Default.Settings, state.selectedTab == AppTab.SOURCES) {
+                    viewModel.selectTab(AppTab.SOURCES)
+                }
+            }
+        }
+
+        state.statusMessage?.let { msg ->
+            Spacer(Modifier.height(10.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(FocusCyan.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+                Text(text = msg, color = FocusCyan, fontSize = 14.sp)
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+
+        when (state.selectedTab) {
+            AppTab.MATCHES -> MatchesScreen(
+                state = state,
+                onSelectDate = { viewModel.selectDate(it) },
+                onSelectLeague = { viewModel.selectLeagueFilter(it) },
+                onToggleSource = { viewModel.toggleScheduleSource() },
+                onRefresh = { viewModel.loadMatches() },
+                onMatchClick = { viewModel.openMatch(it) },
+                onGoToSources = { viewModel.selectTab(AppTab.SOURCES) }
+            )
+            AppTab.FAVORITES -> FavoritesScreen(
+                favoriteTeams = state.favoriteTeams,
+                matches = state.matches,
+                onToggleFavorite = { viewModel.toggleFavoriteTeam(it) },
+                onMatchClick = { viewModel.openMatch(it) }
+            )
+            AppTab.CHANNELS -> AllChannelsScreen(
+                channels = state.channels,
+                onPlayChannel = { ch, list, idx -> PlayerActivity.launch(context, ch.streamUrl, ch.name, list, idx) }
+            )
+            AppTab.SOURCES -> SourcesScreen(
+                sources = state.sources,
+                matches = state.matches,
+                favoriteLeagues = state.favoriteLeagues,
+                webConsoleUrl = state.webConsoleUrl,
+                isSyncing = state.isSyncingSource,
+                onAddXtream = { n, u, user, pass -> viewModel.addXtreamSource(n, u, user, pass) },
+                onAddM3u = { n, url -> viewModel.addM3uSource(n, url) },
+                onRefreshSource = { viewModel.refreshSource(it) },
+                onRemoveSource = { viewModel.removeSource(it) },
+                onToggleFavoriteLeague = { viewModel.toggleFavoriteLeague(it) }
+            )
+        }
+    }
+}
+
+@Composable
+fun NavTabButton(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    Surface(
+        modifier = Modifier
+            .onFocusChanged { focused = it.isFocused }
+            .clip(RoundedCornerShape(10.dp))
+            .clickable { onClick() }
+            .focusable(),
+        shape = RoundedCornerShape(10.dp),
+        color = when {
+            selected -> AccentGreen
+            focused -> CardFocused
+            else -> CardDark
+        },
+        border = if (focused) BorderStroke(2.dp, FocusCyan) else null
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (selected) Color.Black else Color.White,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = label,
+                color = if (selected) Color.Black else Color.White,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                fontSize = 14.sp
+            )
+        }
+    }
+}
+
+@Composable
+fun MatchesScreen(
+    state: MainUiState,
+    onSelectDate: (LocalDate) -> Unit,
+    onSelectLeague: (String) -> Unit,
+    onToggleSource: () -> Unit,
+    onRefresh: () -> Unit,
+    onMatchClick: (SoccerMatch) -> Unit,
+    onGoToSources: () -> Unit
+) {
+    val today = LocalDate.now()
+    val dateOptions = listOf(
+        today.minusDays(1) to "Yesterday",
+        today to "Today",
+        today.plusDays(1) to "Tomorrow",
+        today.plusDays(2) to today.plusDays(2).format(DateTimeFormatter.ofPattern("EEE MMM d"))
+    )
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        if (state.sources.isEmpty()) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
+                border = BorderStroke(1.dp, AccentGreen.copy(alpha = 0.5f))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "No Xtream or M3U playlist loaded yet. Add one to watch games directly.",
+                        color = Color.White,
+                        fontSize = 14.sp
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Button(
+                        onClick = onGoToSources,
+                        colors = ButtonDefaults.buttonColors(containerColor = AccentGreen, contentColor = Color.Black)
+                    ) {
+                        Text("Add Playlist", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        // Date Stepper (< Today >) + Source + Refresh
+        val dateLabel = remember(state.selectedDate, today) {
+            when (state.selectedDate) {
+                today -> "Today"
+                today.plusDays(1) -> "Tomorrow"
+                today.minusDays(1) -> "Yesterday"
+                else -> state.selectedDate.format(DateTimeFormatter.ofPattern("EEE M/d"))
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                FilterChipButton(
+                    label = "◀",
+                    selected = false,
+                    onClick = { onSelectDate(state.selectedDate.minusDays(1)) }
+                )
+                FilterChipButton(
+                    label = dateLabel,
+                    selected = true,
+                    onClick = { onSelectDate(today) }
+                )
+                FilterChipButton(
+                    label = "▶",
+                    selected = false,
+                    onClick = { onSelectDate(state.selectedDate.plusDays(1)) }
+                )
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (state.lastRefreshedTime.isNotBlank()) {
+                    Text(
+                        text = "Auto 1m • ${state.lastRefreshedTime}",
+                        color = MutedText,
+                        fontSize = 12.sp
+                    )
+                }
+                FilterChipButton(
+                    label = if (state.scheduleSource == ScheduleSource.KOOORA) "Source: Kooora (AR)" else "Source: ESPN (EN)",
+                    selected = state.scheduleSource == ScheduleSource.KOOORA,
+                    onClick = onToggleSource
+                )
+                FilterChipButton(
+                    label = "Refresh",
+                    selected = false,
+                    icon = Icons.Default.Refresh,
+                    onClick = onRefresh
+                )
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        // League Filter
+        val availableLeagues = remember(state.matches) {
+            state.matches.map { it.leagueCode to it.leagueName }.distinctBy { it.first }
+        }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (state.favoriteLeagues.isNotEmpty()) {
+                item {
+                    FilterChipButton(
+                        label = "★ My Leagues",
+                        selected = state.selectedLeagueFilter == "MY_LEAGUES",
+                        onClick = { onSelectLeague("MY_LEAGUES") }
+                    )
+                }
+            }
+            item {
+                FilterChipButton(
+                    label = "All (${state.matches.size})",
+                    selected = state.selectedLeagueFilter == "ALL",
+                    onClick = { onSelectLeague("ALL") }
+                )
+            }
+            if (state.favoriteTeams.isNotEmpty()) {
+                item {
+                    FilterChipButton(
+                        label = "★ Favorites",
+                        selected = state.selectedLeagueFilter == "FAV",
+                        onClick = { onSelectLeague("FAV") }
+                    )
+                }
+            }
+            items(availableLeagues) { (code, name) ->
+                FilterChipButton(
+                    label = name,
+                    selected = state.selectedLeagueFilter == code,
+                    onClick = { onSelectLeague(code) }
+                )
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        val filtered = remember(state.matches, state.selectedLeagueFilter, state.favoriteTeams, state.favoriteLeagues) {
+            val list = when (state.selectedLeagueFilter) {
+                "MY_LEAGUES" -> state.matches.filter {
+                    it.leagueName in state.favoriteLeagues ||
+                        it.homeTeam in state.favoriteTeams ||
+                        it.awayTeam in state.favoriteTeams
+                }
+                "ALL" -> state.matches
+                "FAV" -> state.matches.filter {
+                    it.homeTeam in state.favoriteTeams || it.awayTeam in state.favoriteTeams
+                }
+                else -> state.matches.filter { it.leagueCode == state.selectedLeagueFilter }
+            }
+            // Bubble favorite-team matches to top when viewing All
+            list.sortedByDescending {
+                (it.homeTeam in state.favoriteTeams) || (it.awayTeam in state.favoriteTeams)
+            }
+        }
+
+        if (state.isLoadingMatches) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = AccentGreen)
+            }
+        } else if (filtered.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("No soccer matches found for this selection.", color = MutedText, fontSize = 16.sp)
+            }
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 330.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(bottom = 24.dp)
+            ) {
+                items(filtered, key = { it.id }) { match ->
+                    MatchCard(
+                        match = match,
+                        isFavorite = match.homeTeam in state.favoriteTeams || match.awayTeam in state.favoriteTeams,
+                        onClick = { onMatchClick(match) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun FilterChipButton(
+    label: String,
+    selected: Boolean,
+    icon: ImageVector? = null,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    Surface(
+        modifier = Modifier
+            .onFocusChanged { focused = it.isFocused }
+            .clip(RoundedCornerShape(20.dp))
+            .clickable { onClick() }
+            .focusable(),
+        shape = RoundedCornerShape(20.dp),
+        color = when {
+            selected -> AccentGreen.copy(alpha = 0.25f)
+            focused -> CardFocused
+            else -> CardDark
+        },
+        border = BorderStroke(
+            width = if (focused) 2.dp else 1.dp,
+            color = when {
+                focused -> FocusCyan
+                selected -> AccentGreen
+                else -> Color(0xFF283548)
+            }
+        )
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (icon != null) {
+                Icon(icon, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(
+                text = label,
+                color = if (selected) AccentGreen else Color.White,
+                fontSize = 13.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+            )
+        }
+    }
+}
+
+@Composable
+fun MatchCard(
+    match: SoccerMatch,
+    isFavorite: Boolean,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val localTime = remember(match.startTimeMs) {
+        if (match.startTimeMs == 0L) "" else {
+            Instant.ofEpochMilli(match.startTimeMs)
+                .atZone(ZoneId.systemDefault())
+                .format(DateTimeFormatter.ofPattern("h:mm a"))
+        }
+    }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onFocusChanged { focused = it.isFocused }
+            .clickable { onClick() }
+            .focusable(),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = if (focused) CardFocused else CardDark),
+        border = BorderStroke(
+            width = if (focused) 2.5.dp else 1.dp,
+            color = when {
+                focused -> FocusCyan
+                isFavorite -> GoldStar.copy(alpha = 0.6f)
+                else -> Color(0xFF243044)
+            }
+        )
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (isFavorite) {
+                        Icon(Icons.Default.Star, null, tint = GoldStar, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    Text(
+                        text = match.leagueName,
+                        color = MutedText,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                when (match.statusState) {
+                    "in" -> Text(
+                        text = "LIVE ${match.statusDetail}",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .background(LiveRed, RoundedCornerShape(6.dp))
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                    "post" -> Text(
+                        text = match.statusDetail.ifBlank { "FT" },
+                        color = MutedText,
+                        fontSize = 12.sp
+                    )
+                    else -> Text(
+                        text = localTime,
+                        color = AccentGreen,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            // Home Team
+            TeamScoreRow(
+                name = match.homeTeam,
+                logo = match.homeLogo,
+                score = if (match.statusState != "pre") match.homeScore else ""
+            )
+            Spacer(Modifier.height(8.dp))
+            // Away Team
+            TeamScoreRow(
+                name = match.awayTeam,
+                logo = match.awayLogo,
+                score = if (match.statusState != "pre") match.awayScore else ""
+            )
+
+            Spacer(Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (match.broadcasters.isNotEmpty()) {
+                        "TV: ${match.broadcasters.joinToString(", ")}"
+                    } else {
+                        "Click to find channels"
+                    },
+                    color = MutedText,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+
+                if (match.broadcasters.isNotEmpty()) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "${match.broadcasters.size} TV",
+                        color = AccentGreen,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .background(AccentGreen.copy(alpha = 0.15f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun TeamScoreRow(name: String, logo: String, score: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+            if (logo.isNotBlank()) {
+                AsyncImage(
+                    model = logo,
+                    contentDescription = name,
+                    modifier = Modifier.size(26.dp),
+                    contentScale = ContentScale.Fit
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .background(Color(0xFF283548), CircleShape)
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = name,
+                color = Color.White,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (score.isNotBlank()) {
+            Text(
+                text = score,
+                color = Color.White,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@Composable
+fun MatchDetailScreen(
+    match: SoccerMatch,
+    matchedChannels: List<MatchedChannel>,
+    isMatchingChannels: Boolean,
+    allChannels: List<Channel>,
+    favoriteTeams: Set<String>,
+    onToggleFavorite: (String) -> Unit,
+    onPlayChannel: (Channel, List<Channel>, Int) -> Unit,
+    onBack: () -> Unit
+) {
+    var showSearch by remember { mutableStateOf(false) }
+    var manualQuery by remember { mutableStateOf("") }
+    val localTime = remember(match.startTimeMs) {
+        if (match.startTimeMs == 0L) "" else {
+            Instant.ofEpochMilli(match.startTimeMs)
+                .atZone(ZoneId.systemDefault())
+                .format(DateTimeFormatter.ofPattern("EEE, MMM d • h:mm a"))
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(28.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(
+                onClick = onBack,
+                border = BorderStroke(1.dp, Color(0xFF334155))
+            ) {
+                Icon(Icons.Default.ArrowBack, null, tint = Color.White)
+                Spacer(Modifier.width(6.dp))
+                Text("Back", color = Color.White)
+            }
+            Spacer(Modifier.width(16.dp))
+            Column {
+                Text(
+                    text = "${match.homeTeam} vs ${match.awayTeam}",
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+                Text(
+                    text = "${match.leagueName} • $localTime" +
+                        if (match.broadcasters.isNotEmpty()) " • Broadcasters: ${match.broadcasters.joinToString(", ")}" else "",
+                    fontSize = 14.sp,
+                    color = MutedText
+                )
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        // Favorite Team Toggles + Optional Search Toggle
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val homeFav = match.homeTeam in favoriteTeams
+            val awayFav = match.awayTeam in favoriteTeams
+            FilterChipButton(
+                label = if (homeFav) "★ ${match.homeTeam} (Favorited)" else "☆ Favorite ${match.homeTeam}",
+                selected = homeFav,
+                onClick = { onToggleFavorite(match.homeTeam) }
+            )
+            FilterChipButton(
+                label = if (awayFav) "★ ${match.awayTeam} (Favorited)" else "☆ Favorite ${match.awayTeam}",
+                selected = awayFav,
+                onClick = { onToggleFavorite(match.awayTeam) }
+            )
+            FilterChipButton(
+                label = if (showSearch) "Hide Search" else "Search All (${allChannels.size})",
+                selected = showSearch,
+                icon = Icons.Default.Search,
+                onClick = {
+                    showSearch = !showSearch
+                    if (!showSearch) manualQuery = ""
+                }
+            )
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        if (showSearch) {
+            TvTextField(
+                value = manualQuery,
+                onValueChange = { manualQuery = it },
+                label = "Search all ${allChannels.size} channels",
+                placeholder = "Press OK to type (e.g. beIN, Sky, Sport TV)",
+                leadingIcon = Icons.Default.Search
+            )
+            Spacer(Modifier.height(14.dp))
+        }
+
+        val displayList: List<MatchedChannel> = remember(manualQuery, matchedChannels) {
+            if (manualQuery.length < 2) {
+                matchedChannels
+            } else {
+                val q = manualQuery.lowercase().trim()
+                val out = ArrayList<MatchedChannel>(80)
+                for (i in allChannels.indices) {
+                    val ch = allChannels[i]
+                    if (ch.name.contains(q, ignoreCase = true) || ch.groupTitle.contains(q, ignoreCase = true)) {
+                        out.add(MatchedChannel(ch, "Search match", 100))
+                        if (out.size >= 80) break
+                    }
+                }
+                out
+            }
+        }
+
+        if (isMatchingChannels && manualQuery.isBlank()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(color = AccentGreen)
+                    Spacer(Modifier.height(10.dp))
+                    Text("Matching broadcasters in your playlist...", color = MutedText, fontSize = 14.sp)
+                }
+            }
+        } else if (allChannels.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    "No Xtream or M3U channels loaded yet. Go to 'Xtream / M3U' tab to add your playlist.",
+                    color = MutedText,
+                    fontSize = 16.sp
+                )
+            }
+        } else if (displayList.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    "No automatic broadcaster match found. Use the search box above (e.g. 'beIN', 'Sky', 'USA', 'NBC').",
+                    color = MutedText,
+                    fontSize = 15.sp
+                )
+            }
+        } else {
+            Text(
+                text = if (manualQuery.isBlank()) "Matched Channels (${displayList.size})" else "Search Results (${displayList.size})",
+                color = AccentGreen,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(8.dp))
+            val channelList = remember(displayList) { displayList.map { it.channel } }
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(displayList.size, key = { idx -> displayList[idx].channel.id }) { idx ->
+                    val item = displayList[idx]
+                    ChannelRowCard(
+                        channel = item.channel,
+                        subtitle = "${item.matchReason} • ${item.channel.groupTitle.ifBlank { "Live TV" }}",
+                        onClick = { onPlayChannel(item.channel, channelList, idx) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ChannelRowCard(
+    channel: Channel,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onFocusChanged { focused = it.isFocused }
+            .clickable { onClick() }
+            .focusable(),
+        shape = RoundedCornerShape(10.dp),
+        colors = CardDefaults.cardColors(containerColor = if (focused) CardFocused else CardDark),
+        border = BorderStroke(
+            width = if (focused) 2.dp else 1.dp,
+            color = if (focused) FocusCyan else Color(0xFF243044)
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                if (channel.logoUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = channel.logoUrl,
+                        contentDescription = channel.name,
+                        modifier = Modifier.size(34.dp),
+                        contentScale = ContentScale.Fit
+                    )
+                    Spacer(Modifier.width(12.dp))
+                }
+                Column {
+                    Text(
+                        text = channel.name,
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = subtitle,
+                        color = MutedText,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Icon(
+                imageVector = Icons.Default.PlayArrow,
+                contentDescription = "Play",
+                tint = AccentGreen,
+                modifier = Modifier.size(28.dp)
+            )
+        }
+    }
+}
+
+@Composable
+fun FavoritesScreen(
+    favoriteTeams: Set<String>,
+    matches: List<SoccerMatch>,
+    onToggleFavorite: (String) -> Unit,
+    onMatchClick: (SoccerMatch) -> Unit
+) {
+    var teamSearch by remember { mutableStateOf("") }
+    val allTeamsInSchedule = remember(matches) {
+        matches.flatMap { listOf(it.homeTeam, it.awayTeam) }.distinct().sorted()
+    }
+    val favMatches = remember(matches, favoriteTeams) {
+        matches.filter { it.homeTeam in favoriteTeams || it.awayTeam in favoriteTeams }
+    }
+
+    Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        // Left column: Favorite teams + add team
+        Column(modifier = Modifier.weight(1f)) {
+            Text("Favorite Teams", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Spacer(Modifier.height(8.dp))
+
+            if (favoriteTeams.isEmpty()) {
+                Text(
+                    "No favorite teams yet. Click any match or pick a team below.",
+                    color = MutedText,
+                    fontSize = 14.sp
+                )
+            } else {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(favoriteTeams.toList().sorted()) { team ->
+                        FilterChipButton(
+                            label = "★ $team  ✕",
+                            selected = true,
+                            onClick = { onToggleFavorite(team) }
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+            TvTextField(
+                value = teamSearch,
+                onValueChange = { teamSearch = it },
+                label = "Find team from schedule to favorite",
+                placeholder = "Press OK to search teams",
+                leadingIcon = Icons.Default.Search
+            )
+            Spacer(Modifier.height(10.dp))
+
+            val filteredTeams = remember(teamSearch, allTeamsInSchedule) {
+                if (teamSearch.isBlank()) allTeamsInSchedule.take(25)
+                else allTeamsInSchedule.filter { it.contains(teamSearch, ignoreCase = true) }
+            }
+
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(filteredTeams) { team ->
+                    val isFav = team in favoriteTeams
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onToggleFavorite(team) }
+                            .focusable(),
+                        colors = CardDefaults.cardColors(containerColor = CardDark)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(team, color = Color.White, fontSize = 15.sp)
+                            Icon(
+                                imageVector = if (isFav) Icons.Default.Star else Icons.Outlined.StarBorder,
+                                contentDescription = null,
+                                tint = if (isFav) GoldStar else MutedText
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Right column: Matches for favorite teams
+        Column(modifier = Modifier.weight(1.2f)) {
+            Text(
+                "Favorite Team Matches (${favMatches.size})",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = AccentGreen
+            )
+            Spacer(Modifier.height(10.dp))
+            if (favMatches.isEmpty()) {
+                Text("No matches today for your favorited teams.", color = MutedText, fontSize = 14.sp)
+            } else {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(favMatches, key = { it.id }) { match ->
+                        MatchCard(
+                            match = match,
+                            isFavorite = true,
+                            onClick = { onMatchClick(match) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AllChannelsScreen(
+    channels: List<Channel>,
+    onPlayChannel: (Channel, List<Channel>, Int) -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(query, channels) {
+        if (query.isBlank()) channels.take(120)
+        else channels.filter {
+            it.name.contains(query, ignoreCase = true) ||
+                it.groupTitle.contains(query, ignoreCase = true)
+        }.take(120)
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        TvTextField(
+            value = query,
+            onValueChange = { query = it },
+            label = "Search ${channels.size} channels",
+            placeholder = "Press OK to type channel name or group (e.g. Sky, beIN, NBC)",
+            leadingIcon = Icons.Default.Search
+        )
+        Spacer(Modifier.height(12.dp))
+        if (channels.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("No channels loaded. Add an Xtream login or M3U link in 'Xtream / M3U'.", color = MutedText)
+            }
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(filtered.size, key = { idx -> filtered[idx].id }) { idx ->
+                    val ch = filtered[idx]
+                    ChannelRowCard(
+                        channel = ch,
+                        subtitle = ch.groupTitle.ifBlank { "Live TV" },
+                        onClick = { onPlayChannel(ch, filtered, idx) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SourcesScreen(
+    sources: List<PlaylistSource>,
+    matches: List<SoccerMatch>,
+    favoriteLeagues: Set<String>,
+    webConsoleUrl: String,
+    isSyncing: Boolean,
+    onAddXtream: (String, String, String, String) -> Unit,
+    onAddM3u: (String, String) -> Unit,
+    onRefreshSource: (String) -> Unit,
+    onRemoveSource: (String) -> Unit,
+    onToggleFavoriteLeague: (String) -> Unit
+) {
+    var mode by remember { mutableStateOf(SourceType.XTREAM) }
+    var name by remember { mutableStateOf("") }
+    var serverUrl by remember { mutableStateOf("") }
+    var username by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var m3uUrl by remember { mutableStateOf("") }
+
+    Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+        // Left: Add Source Form
+        Card(
+            modifier = Modifier.weight(1f),
+            colors = CardDefaults.cardColors(containerColor = CardDark),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Text("Add IPTV Source", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                if (webConsoleUrl.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(FocusCyan.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
+                            .padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        QrCodeImage(url = webConsoleUrl, sizeDp = 88)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Scan to open Web Console",
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = webConsoleUrl,
+                                color = FocusCyan,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FilterChipButton("Xtream Codes Login", mode == SourceType.XTREAM) { mode = SourceType.XTREAM }
+                    FilterChipButton("M3U Playlist URL", mode == SourceType.M3U) { mode = SourceType.M3U }
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                TvTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = "Name (optional)",
+                    placeholder = "Press OK to enter name"
+                )
+                Spacer(Modifier.height(8.dp))
+
+                if (mode == SourceType.XTREAM) {
+                    TvTextField(
+                        value = serverUrl,
+                        onValueChange = { serverUrl = it },
+                        label = "Server URL",
+                        placeholder = "e.g. http://host:8080"
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    TvTextField(
+                        value = username,
+                        onValueChange = { username = it },
+                        label = "Username",
+                        placeholder = "Press OK to enter username"
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    TvTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = "Password",
+                        placeholder = "Press OK to enter password",
+                        isPassword = true
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Button(
+                        onClick = { onAddXtream(name, serverUrl, username, password) },
+                        enabled = !isSyncing,
+                        colors = ButtonDefaults.buttonColors(containerColor = AccentGreen, contentColor = Color.Black),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (isSyncing) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.Black)
+                        } else {
+                            Icon(Icons.Default.Add, null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Connect & Load Channels", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                } else {
+                    TvTextField(
+                        value = m3uUrl,
+                        onValueChange = { m3uUrl = it },
+                        label = "M3U / M3U8 Playlist Link",
+                        placeholder = "Press OK to enter URL"
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Button(
+                        onClick = { onAddM3u(name, m3uUrl) },
+                        enabled = !isSyncing,
+                        colors = ButtonDefaults.buttonColors(containerColor = AccentGreen, contentColor = Color.Black),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (isSyncing) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.Black)
+                        } else {
+                            Icon(Icons.Default.Add, null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Load M3U Playlist", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Right: Saved Sources + Favorite Leagues
+        Column(modifier = Modifier.weight(1f)) {
+            Text("Saved Playlists (${sources.size})", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Spacer(Modifier.height(10.dp))
+            if (sources.isEmpty()) {
+                Text("No playlists added yet.", color = MutedText, fontSize = 14.sp)
+            } else {
+                LazyColumn(
+                    modifier = Modifier.weight(0.45f, fill = false),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(sources, key = { it.id }) { src ->
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = CardDark),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(src.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        "${src.type.name} • ${src.channelCount} channels",
+                                        color = AccentGreen,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick = { onRefreshSource(src.id) }, enabled = !isSyncing) {
+                                        Icon(Icons.Default.Refresh, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                    }
+                                    OutlinedButton(onClick = { onRemoveSource(src.id) }, enabled = !isSyncing) {
+                                        Icon(Icons.Default.Delete, null, tint = LiveRed, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "Favorite Leagues (${favoriteLeagues.size} selected)",
+                fontSize = 19.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White
+            )
+            Text(
+                if (favoriteLeagues.isEmpty()) "Select leagues below to show only those on the Matches screen."
+                else "Matches screen defaults to your selected leagues.",
+                color = MutedText,
+                fontSize = 12.sp
+            )
+            Spacer(Modifier.height(8.dp))
+
+            val availableLeagues = remember(matches, favoriteLeagues) {
+                (matches.map { it.leagueName } + favoriteLeagues).distinct().sorted()
+            }
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                items(availableLeagues) { league ->
+                    val isFav = league in favoriteLeagues
+                    var focused by remember { mutableStateOf(false) }
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { focused = it.isFocused }
+                            .clickable { onToggleFavoriteLeague(league) }
+                            .focusable(),
+                        colors = CardDefaults.cardColors(containerColor = if (focused) CardFocused else CardDark),
+                        border = if (focused) BorderStroke(2.dp, FocusCyan) else null
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(league, color = Color.White, fontSize = 14.sp)
+                            Icon(
+                                imageVector = if (isFav) Icons.Default.Star else Icons.Outlined.StarBorder,
+                                contentDescription = null,
+                                tint = if (isFav) GoldStar else MutedText
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+fun TvTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    placeholder: String = "",
+    leadingIcon: ImageVector? = null,
+    isPassword: Boolean = false
+) {
+    var boxFocused by remember { mutableStateOf(false) }
+    var isEditing by remember { mutableStateOf(false) }
+    val inputFocusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    if (isEditing) {
+        var hadFocus by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            inputFocusRequester.requestFocus()
+            keyboardController?.show()
+        }
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            label = { Text(label) },
+            placeholder = if (placeholder.isNotBlank()) { { Text(placeholder, color = MutedText) } } else null,
+            leadingIcon = if (leadingIcon != null) { { Icon(leadingIcon, null) } } else null,
+            singleLine = true,
+            visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = {
+                keyboardController?.hide()
+                isEditing = false
+            }),
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(inputFocusRequester)
+                .onFocusChanged {
+                    if (it.isFocused) {
+                        hadFocus = true
+                    } else if (hadFocus) {
+                        isEditing = false
+                    }
+                },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = FocusCyan,
+                unfocusedBorderColor = Color(0xFF334155),
+                focusedTextColor = Color.White,
+                unfocusedTextColor = Color.White
+            )
+        )
+    } else {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .onFocusChanged { boxFocused = it.isFocused }
+                .clip(RoundedCornerShape(10.dp))
+                .clickable { isEditing = true }
+                .focusable(),
+            shape = RoundedCornerShape(10.dp),
+            color = if (boxFocused) CardFocused else BgDark,
+            border = BorderStroke(
+                width = if (boxFocused) 2.dp else 1.dp,
+                color = if (boxFocused) FocusCyan else Color(0xFF334155)
+            )
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (leadingIcon != null) {
+                    Icon(leadingIcon, null, tint = if (boxFocused) FocusCyan else MutedText, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(10.dp))
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = label, color = if (boxFocused) FocusCyan else MutedText, fontSize = 11.sp)
+                    Spacer(Modifier.height(2.dp))
+                    val shown = when {
+                        value.isEmpty() -> placeholder.ifBlank { "Press OK to type" }
+                        isPassword -> "•".repeat(value.length.coerceAtMost(12))
+                        else -> value
+                    }
+                    Text(
+                        text = shown,
+                        color = if (value.isEmpty()) MutedText else Color.White,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+fun QrCodeImage(url: String, sizeDp: Int = 96) {
+    val bitmap = remember(url) {
+        runCatching {
+            val size = 256
+            val bitMatrix = com.google.zxing.qrcode.QRCodeWriter()
+                .encode(url, com.google.zxing.BarcodeFormat.QR_CODE, size, size)
+            val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.RGB_565)
+            for (x in 0 until size) {
+                for (y in 0 until size) {
+                    bmp.setPixel(
+                        x,
+                        y,
+                        if (bitMatrix.get(x, y)) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+                    )
+                }
+            }
+            bmp.asImageBitmap()
+        }.getOrNull()
+    }
+
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap,
+            contentDescription = "QR Code for $url",
+            modifier = Modifier
+                .size(sizeDp.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color.White)
+                .padding(4.dp)
+        )
+    }
+}
