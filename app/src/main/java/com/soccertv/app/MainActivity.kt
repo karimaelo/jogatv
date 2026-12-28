@@ -887,15 +887,18 @@ fun MatchDetailScreen(
                 selected = awayFav,
                 onClick = { onToggleFavorite(match.awayTeam) }
             )
-            FilterChipButton(
-                label = if (showLineups) "Channels" else "Lineups",
-                selected = showLineups,
-                icon = Icons.Default.SportsSoccer,
-                onClick = {
-                    showLineups = !showLineups
-                    if (showLineups) onLoadLineups()
-                }
-            )
+            val hasLineups = matchLineups != null && (matchLineups.home != null || matchLineups.away != null)
+            if (hasLineups) {
+                FilterChipButton(
+                    label = if (showLineups) "Channels" else "Lineups",
+                    selected = showLineups,
+                    icon = Icons.Default.SportsSoccer,
+                    onClick = {
+                        showLineups = !showLineups
+                        if (showLineups) onLoadLineups()
+                    }
+                )
+            }
             FilterChipButton(
                 label = if (showSearch) "Hide Search" else "Search All (${allChannels.size})",
                 selected = showSearch,

@@ -295,6 +295,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+        loadLineups(match)
     }
 
     fun loadLineups(match: SoccerMatch) {
