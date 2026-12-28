@@ -1657,20 +1657,7 @@ fun TeamLineupColumn(team: TeamLineup, modifier: Modifier = Modifier) {
                         Text("Starting XI", color = AccentGreen, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                     items(starters) { p ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(BgDark, RoundedCornerShape(6.dp))
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "${if (p.jersey.isNotBlank()) "#${p.jersey} " else ""}${p.name}",
-                                color = Color.White,
-                                fontSize = 14.sp
-                            )
-                            Text(p.position, color = MutedText, fontSize = 12.sp)
-                        }
+                        LineupPlayerRow(player = p, isStarter = true)
                     }
                 }
                 if (subs.isNotEmpty()) {
@@ -1679,22 +1666,43 @@ fun TeamLineupColumn(team: TeamLineup, modifier: Modifier = Modifier) {
                         Text("Substitutes", color = MutedText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                     items(subs) { p ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "${if (p.jersey.isNotBlank()) "#${p.jersey} " else ""}${p.name}",
-                                color = Color.LightGray,
-                                fontSize = 13.sp
-                            )
-                            Text(p.position, color = MutedText, fontSize = 12.sp)
-                        }
+                        LineupPlayerRow(player = p, isStarter = false)
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun LineupPlayerRow(player: com.soccertv.app.data.LineupPlayer, isStarter: Boolean) {
+    var focused by remember { mutableStateOf(false) }
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onFocusChanged { focused = it.isFocused }
+            .focusable(),
+        shape = RoundedCornerShape(6.dp),
+        color = when {
+            focused -> CardFocused
+            isStarter -> BgDark
+            else -> Color.Transparent
+        },
+        border = if (focused) BorderStroke(1.5.dp, FocusCyan) else null
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = if (isStarter) 7.dp else 5.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "${if (player.jersey.isNotBlank()) "#${player.jersey} " else ""}${player.name}",
+                color = if (isStarter || focused) Color.White else Color.LightGray,
+                fontSize = if (isStarter) 14.sp else 13.sp
+            )
+            Text(player.position, color = if (focused) FocusCyan else MutedText, fontSize = 12.sp)
         }
     }
 }
