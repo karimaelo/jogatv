@@ -320,6 +320,7 @@ fun SoccerTvApp(viewModel: MainViewModel) {
             AppTab.FAVORITES -> FavoritesScreen(
                 favoriteTeams = state.favoriteTeams,
                 matches = state.matches,
+                allTeams = state.allTeams,
                 onToggleFavorite = { viewModel.toggleFavoriteTeam(it) },
                 onMatchClick = { viewModel.openMatch(it) }
             )
@@ -1025,13 +1026,14 @@ fun ChannelRowCard(
 fun FavoritesScreen(
     favoriteTeams: Set<String>,
     matches: List<SoccerMatch>,
+    allTeams: List<String>,
     onToggleFavorite: (String) -> Unit,
     onMatchClick: (SoccerMatch) -> Unit
 ) {
     var teamSearch by remember { mutableStateOf("") }
-    val allTeamsInSchedule = remember(matches, favoriteTeams) {
+    val allTeamsInSchedule = remember(matches, allTeams, favoriteTeams) {
         val fromMatches = matches.flatMap { listOf(it.homeTeam, it.awayTeam) }
-        (fromMatches + com.soccertv.app.data.KnownTeams.popularTeams + favoriteTeams).distinct().sorted()
+        (fromMatches + allTeams + com.soccertv.app.data.KnownTeams.popularTeams + favoriteTeams).distinct().sorted()
     }
     val favMatches = remember(matches, favoriteTeams) {
         matches.filter { it.homeTeam in favoriteTeams || it.awayTeam in favoriteTeams }

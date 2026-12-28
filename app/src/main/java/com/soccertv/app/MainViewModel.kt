@@ -46,6 +46,7 @@ data class MainUiState(
     val channels: List<Channel> = emptyList(),
     val favoriteTeams: Set<String> = emptySet(),
     val favoriteLeagues: Set<String> = emptySet(),
+    val allTeams: List<String> = emptyList(),
     val lastRefreshedTime: String = "",
     val webConsoleUrl: String = "",
     val currentVersion: String = "1.0.0",
@@ -81,7 +82,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         },
         getAvailableTeams = {
             val fromMatches = _uiState.value.matches.flatMap { listOf(it.homeTeam, it.awayTeam) }
-            (fromMatches + com.soccertv.app.data.KnownTeams.popularTeams).distinct()
+            (fromMatches + _uiState.value.allTeams + com.soccertv.app.data.KnownTeams.popularTeams).distinct()
         },
         onStateUpdated = {
             reloadFromStorage()
@@ -221,6 +222,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             loadMatches(_uiState.value.selectedDate)
+            launch {
+                val apiTeams = runCatching { scheduleRepo.fetchAllTeams() }.getOrDefault(emptyList())
+                if (apiTeams.isNotEmpty()) {
+                    _uiState.update { it.copy(allTeams = apiTeams) }
+                }
+            }
         }
     }
 

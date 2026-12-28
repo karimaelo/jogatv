@@ -56,6 +56,35 @@ class SoccerScheduleRepository {
         LeagueSpec("sco.1", "Scottish Premiership")
     )
 
+    suspend fun fetchAllTeams(): List<String> = withContext(Dispatchers.IO) {
+        val deferred = leagues.map { league ->
+            async {
+                runCatching {
+                    val url = "https://site.api.espn.com/apis/site/v2/sports/soccer/${league.code}/teams?limit=100"
+                    val request = Request.Builder()
+                        .url(url)
+                        .header("User-Agent", "JogaTV/1.0")
+                        .build()
+                    val body = client.newCall(request).execute().use { resp ->
+                        if (!resp.isSuccessful) return@runCatching emptyList<String>()
+                        resp.body?.string() ?: return@runCatching emptyList<String>()
+                    }
+                    val root = json.parseToJsonElement(body).jsonObject
+                    val teamsArr = root["sports"]?.jsonArray?.firstOrNull()?.jsonObject
+                        ?.get("leagues")?.jsonArray?.firstOrNull()?.jsonObject
+                        ?.get("teams")?.jsonArray ?: return@runCatching emptyList<String>()
+                    teamsArr.mapNotNull { elem ->
+                        elem.jsonObject["team"]?.jsonObject?.get("displayName")?.jsonPrimitive?.contentOrNull
+                    }
+                }.getOrDefault(emptyList())
+            }
+        }
+        deferred.awaitAll()
+            .flatten()
+            .distinct()
+            .sorted()
+    }
+
     suspend fun fetchMatchesForDate(
         date: LocalDate,
         source: ScheduleSource = ScheduleSource.ESPN
