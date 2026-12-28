@@ -302,7 +302,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (_uiState.value.matchLineups != null || _uiState.value.isLoadingLineups) return
         _uiState.update { it.copy(isLoadingLineups = true) }
         viewModelScope.launch {
-            val lineups = scheduleRepo.fetchMatchLineups(match.leagueCode, match.id)
+            val lineups = scheduleRepo.fetchMatchLineups(
+                leagueCode = match.leagueCode,
+                eventId = match.id,
+                startTimeMs = match.startTimeMs,
+                homeShort = match.homeShort,
+                awayShort = match.awayShort
+            )
             _uiState.update {
                 if (it.selectedMatch?.id == match.id) {
                     it.copy(matchLineups = lineups, isLoadingLineups = false)

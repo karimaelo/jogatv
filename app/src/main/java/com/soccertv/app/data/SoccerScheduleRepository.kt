@@ -276,9 +276,31 @@ class SoccerScheduleRepository {
             }.thenBy { it.startTimeMs })
     }
 
-    suspend fun fetchMatchLineups(leagueCode: String, eventId: String): MatchLineups? = withContext(Dispatchers.IO) {
+    suspend fun fetchMatchLineups(
+        leagueCode: String,
+        eventId: String,
+        startTimeMs: Long = 0L,
+        homeShort: String = "",
+        awayShort: String = ""
+    ): MatchLineups? = withContext(Dispatchers.IO) {
         runCatching {
-            val url = "https://site.api.espn.com/apis/site/v2/sports/soccer/$leagueCode/summary?event=$eventId"
+            var targetLeague = leagueCode
+            var targetEvent = eventId
+
+            // If this match came from Kooora (non-ESPN leagueCode), resolve its ESPN match ID
+            if (!targetLeague.contains(".")) {
+                val espnToday = fetchEspnMatchesForDate(LocalDate.now())
+                val matched = espnToday.firstOrNull { em ->
+                    val timeClose = kotlin.math.abs(em.startTimeMs - startTimeMs) <= 10 * 60_000L
+                    val codeMatch = (homeShort.isNotBlank() && em.homeShort.equals(homeShort, ignoreCase = true)) ||
+                        (awayShort.isNotBlank() && em.awayShort.equals(awayShort, ignoreCase = true))
+                    timeClose && codeMatch
+                } ?: return@withContext null
+                targetLeague = matched.leagueCode
+                targetEvent = matched.id
+            }
+
+            val url = "https://site.api.espn.com/apis/site/v2/sports/soccer/$targetLeague/summary?event=$targetEvent"
             val request = Request.Builder()
                 .url(url)
                 .header("User-Agent", "JogaTV/1.0")

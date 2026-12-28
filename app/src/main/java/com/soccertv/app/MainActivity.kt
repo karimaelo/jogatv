@@ -888,9 +888,9 @@ fun MatchDetailScreen(
                 onClick = { onToggleFavorite(match.awayTeam) }
             )
             val hasLineups = matchLineups != null && (matchLineups.home != null || matchLineups.away != null)
-            if (hasLineups) {
+            if (hasLineups || isLoadingLineups) {
                 FilterChipButton(
-                    label = if (showLineups) "Channels" else "Lineups",
+                    label = if (showLineups) "Channels" else if (isLoadingLineups) "Lineups..." else "Lineups",
                     selected = showLineups,
                     icon = Icons.Default.SportsSoccer,
                     onClick = {
