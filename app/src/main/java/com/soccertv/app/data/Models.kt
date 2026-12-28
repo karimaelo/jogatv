@@ -55,3 +55,21 @@ data class MatchedChannel(
     val matchReason: String,
     val score: Int
 )
+
+data class LineupPlayer(
+    val name: String,
+    val jersey: String,
+    val position: String,
+    val starter: Boolean
+)
+
+data class TeamLineup(
+    val teamName: String,
+    val formation: String,
+    val players: List<LineupPlayer>
+)
+
+data class MatchLineups(
+    val home: TeamLineup?,
+    val away: TeamLineup?
+)

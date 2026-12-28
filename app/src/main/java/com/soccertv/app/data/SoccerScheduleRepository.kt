@@ -269,6 +269,50 @@ class SoccerScheduleRepository {
             }.thenBy { it.startTimeMs })
     }
 
+    suspend fun fetchMatchLineups(leagueCode: String, eventId: String): MatchLineups? = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = "https://site.api.espn.com/apis/site/v2/sports/soccer/$leagueCode/summary?event=$eventId"
+            val request = Request.Builder()
+                .url(url)
+                .header("User-Agent", "JogaTV/1.0")
+                .build()
+            val body = client.newCall(request).execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext null
+                resp.body?.string() ?: return@withContext null
+            }
+            val root = json.parseToJsonElement(body).jsonObject
+            val rosters = root["rosters"]?.jsonArray ?: return@withContext null
+            if (rosters.isEmpty()) return@withContext null
+
+            fun parseTeam(obj: JsonObject): TeamLineup {
+                val tName = obj["team"]?.jsonObject?.get("displayName")?.jsonPrimitive?.contentOrNull ?: "Team"
+                val formation = obj["formation"]?.jsonPrimitive?.contentOrNull ?: ""
+                val players = obj["roster"]?.jsonArray?.mapNotNull { pElem ->
+                    val p = pElem.jsonObject
+                    val name = p["athlete"]?.jsonObject?.get("displayName")?.jsonPrimitive?.contentOrNull
+                        ?: return@mapNotNull null
+                    val jersey = p["jersey"]?.jsonPrimitive?.contentOrNull ?: ""
+                    val pos = p["position"]?.jsonObject?.get("abbreviation")?.jsonPrimitive?.contentOrNull ?: ""
+                    val starter = p["starter"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: false
+                    LineupPlayer(name, jersey, pos, starter)
+                }.orEmpty()
+                return TeamLineup(tName, formation, players)
+            }
+
+            val homeObj = rosters.firstOrNull {
+                it.jsonObject["homeAway"]?.jsonPrimitive?.contentOrNull == "home"
+            }?.jsonObject ?: rosters.getOrNull(0)?.jsonObject
+            val awayObj = rosters.firstOrNull {
+                it.jsonObject["homeAway"]?.jsonPrimitive?.contentOrNull == "away"
+            }?.jsonObject ?: rosters.getOrNull(1)?.jsonObject
+
+            MatchLineups(
+                home = homeObj?.let { parseTeam(it) },
+                away = awayObj?.let { parseTeam(it) }
+            )
+        }.getOrNull()
+    }
+
     private suspend fun fetchEspnMatchesForDate(date: LocalDate): List<SoccerMatch> = withContext(Dispatchers.IO) {
         val dateParam = date.format(DateTimeFormatter.BASIC_ISO_DATE)
         val deferred = leagues.map { league ->

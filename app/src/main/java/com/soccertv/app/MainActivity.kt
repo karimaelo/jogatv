@@ -88,11 +88,13 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.soccertv.app.data.Channel
 import com.soccertv.app.data.ChannelMatcher
+import com.soccertv.app.data.MatchLineups
 import com.soccertv.app.data.MatchedChannel
 import com.soccertv.app.data.PlaylistSource
 import com.soccertv.app.data.ScheduleSource
 import com.soccertv.app.data.SoccerMatch
 import com.soccertv.app.data.SourceType
+import com.soccertv.app.data.TeamLineup
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -230,9 +232,12 @@ fun SoccerTvApp(viewModel: MainViewModel) {
             match = state.selectedMatch!!,
             matchedChannels = state.matchedChannels,
             isMatchingChannels = state.isMatchingChannels,
+            matchLineups = state.matchLineups,
+            isLoadingLineups = state.isLoadingLineups,
             allChannels = state.channels,
             favoriteTeams = state.favoriteTeams,
             onToggleFavorite = { viewModel.toggleFavoriteTeam(it) },
+            onLoadLineups = { viewModel.loadLineups(state.selectedMatch!!) },
             onPlayChannel = { ch, list, idx -> PlayerActivity.launch(context, ch.streamUrl, ch.name, list, idx) },
             onBack = { viewModel.closeMatch() }
         )
@@ -667,7 +672,10 @@ fun MatchCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     if (isFavorite) {
                         Icon(Icons.Default.Star, null, tint = GoldStar, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
@@ -680,6 +688,7 @@ fun MatchCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+                Spacer(Modifier.width(8.dp))
 
                 when (match.statusState) {
                     "in" -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -811,13 +820,17 @@ fun MatchDetailScreen(
     match: SoccerMatch,
     matchedChannels: List<MatchedChannel>,
     isMatchingChannels: Boolean,
+    matchLineups: MatchLineups?,
+    isLoadingLineups: Boolean,
     allChannels: List<Channel>,
     favoriteTeams: Set<String>,
     onToggleFavorite: (String) -> Unit,
+    onLoadLineups: () -> Unit,
     onPlayChannel: (Channel, List<Channel>, Int) -> Unit,
     onBack: () -> Unit
 ) {
     var showSearch by remember { mutableStateOf(false) }
+    var showLineups by remember { mutableStateOf(false) }
     var manualQuery by remember { mutableStateOf("") }
     val localTime = remember(match.startTimeMs) {
         if (match.startTimeMs == 0L) "" else {
@@ -875,10 +888,20 @@ fun MatchDetailScreen(
                 onClick = { onToggleFavorite(match.awayTeam) }
             )
             FilterChipButton(
+                label = if (showLineups) "Channels" else "Lineups",
+                selected = showLineups,
+                icon = Icons.Default.SportsSoccer,
+                onClick = {
+                    showLineups = !showLineups
+                    if (showLineups) onLoadLineups()
+                }
+            )
+            FilterChipButton(
                 label = if (showSearch) "Hide Search" else "Search All (${allChannels.size})",
                 selected = showSearch,
                 icon = Icons.Default.Search,
                 onClick = {
+                    showLineups = false
                     showSearch = !showSearch
                     if (!showSearch) manualQuery = ""
                 }
@@ -886,6 +909,11 @@ fun MatchDetailScreen(
         }
 
         Spacer(Modifier.height(14.dp))
+
+        if (showLineups) {
+            LineupsView(lineups = matchLineups, isLoading = isLoadingLineups)
+            return
+        }
 
         if (showSearch) {
             TvTextField(
@@ -1560,5 +1588,113 @@ fun QrCodeImage(url: String, sizeDp: Int = 96) {
                 .background(Color.White)
                 .padding(4.dp)
         )
+    }
+}
+
+
+@Composable
+fun LineupsView(lineups: MatchLineups?, isLoading: Boolean) {
+    if (isLoading) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator(color = AccentGreen)
+                Spacer(Modifier.height(10.dp))
+                Text("Loading lineups...", color = MutedText, fontSize = 14.sp)
+            }
+        }
+        return
+    }
+    if (lineups == null || (lineups.home == null && lineups.away == null)) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(
+                "Lineups are not available for this match yet (usually posted ~1 hour before kickoff).",
+                color = MutedText,
+                fontSize = 15.sp
+            )
+        }
+        return
+    }
+
+    Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        lineups.home?.let { TeamLineupColumn(it, Modifier.weight(1f)) }
+        lineups.away?.let { TeamLineupColumn(it, Modifier.weight(1f)) }
+    }
+}
+
+@Composable
+fun TeamLineupColumn(team: TeamLineup, modifier: Modifier = Modifier) {
+    val starters = remember(team) { team.players.filter { it.starter } }
+    val subs = remember(team) { team.players.filter { !it.starter } }
+
+    Card(
+        modifier = modifier.fillMaxSize(),
+        colors = CardDefaults.cardColors(containerColor = CardDark),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(team.teamName, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                if (team.formation.isNotBlank()) {
+                    Text(
+                        text = team.formation,
+                        color = AccentGreen,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .background(AccentGreen.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (starters.isNotEmpty()) {
+                    item {
+                        Text("Starting XI", color = AccentGreen, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    items(starters) { p ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(BgDark, RoundedCornerShape(6.dp))
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "${if (p.jersey.isNotBlank()) "#${p.jersey} " else ""}${p.name}",
+                                color = Color.White,
+                                fontSize = 14.sp
+                            )
+                            Text(p.position, color = MutedText, fontSize = 12.sp)
+                        }
+                    }
+                }
+                if (subs.isNotEmpty()) {
+                    item {
+                        Spacer(Modifier.height(6.dp))
+                        Text("Substitutes", color = MutedText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    items(subs) { p ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "${if (p.jersey.isNotBlank()) "#${p.jersey} " else ""}${p.name}",
+                                color = Color.LightGray,
+                                fontSize = 13.sp
+                            )
+                            Text(p.position, color = MutedText, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+        }
     }
 }

@@ -7,6 +7,7 @@ import com.soccertv.app.data.AppUpdateInfo
 import com.soccertv.app.data.AppUpdater
 import com.soccertv.app.data.Channel
 import com.soccertv.app.data.ChannelMatcher
+import com.soccertv.app.data.MatchLineups
 import com.soccertv.app.data.MatchedChannel
 import com.soccertv.app.data.PlaylistRepository
 import com.soccertv.app.data.PlaylistSource
@@ -56,6 +57,8 @@ data class MainUiState(
     val selectedMatch: SoccerMatch? = null,
     val matchedChannels: List<MatchedChannel> = emptyList(),
     val isMatchingChannels: Boolean = false,
+    val matchLineups: MatchLineups? = null,
+    val isLoadingLineups: Boolean = false,
     val isSyncingSource: Boolean = false,
     val statusMessage: String? = null
 )
@@ -275,7 +278,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 selectedMatch = match,
                 matchedChannels = emptyList(),
-                isMatchingChannels = true
+                isMatchingChannels = true,
+                matchLineups = null,
+                isLoadingLineups = false
             )
         }
         viewModelScope.launch {
@@ -292,9 +297,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun loadLineups(match: SoccerMatch) {
+        if (_uiState.value.matchLineups != null || _uiState.value.isLoadingLineups) return
+        _uiState.update { it.copy(isLoadingLineups = true) }
+        viewModelScope.launch {
+            val lineups = scheduleRepo.fetchMatchLineups(match.leagueCode, match.id)
+            _uiState.update {
+                if (it.selectedMatch?.id == match.id) {
+                    it.copy(matchLineups = lineups, isLoadingLineups = false)
+                } else {
+                    it
+                }
+            }
+        }
+    }
+
     fun closeMatch() {
         _uiState.update {
-            it.copy(selectedMatch = null, matchedChannels = emptyList(), isMatchingChannels = false)
+            it.copy(
+                selectedMatch = null,
+                matchedChannels = emptyList(),
+                isMatchingChannels = false,
+                matchLineups = null,
+                isLoadingLineups = false
+            )
         }
     }
 
