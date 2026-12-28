@@ -15,6 +15,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.time.Instant
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 
@@ -106,6 +107,12 @@ class SoccerScheduleRepository {
         espnMatches
     }
 
+    private fun parseIsoInstant(dateStr: String): Long {
+        return runCatching { Instant.parse(dateStr).toEpochMilli() }
+            .recoverCatching { OffsetDateTime.parse(dateStr).toInstant().toEpochMilli() }
+            .getOrDefault(0L)
+    }
+
     private fun mapKoooraLeagueName(arabicName: String): String {
         val rules = listOf(
             "الإنجليزي الممتاز" to "English Premier League",
@@ -193,7 +200,7 @@ class SoccerScheduleRepository {
                 val m = mElem.jsonObject
                 val id = m["id"]?.jsonPrimitive?.contentOrNull ?: continue
                 val startDateStr = m["startDate"]?.jsonPrimitive?.contentOrNull ?: continue
-                val startMs = runCatching { Instant.parse(startDateStr).toEpochMilli() }.getOrDefault(0L)
+                val startMs = parseIsoInstant(startDateStr)
 
                 val teamA = m["teamA"]?.jsonObject ?: continue
                 val teamB = m["teamB"]?.jsonObject ?: continue
@@ -354,7 +361,7 @@ class SoccerScheduleRepository {
             val event = eventElem.jsonObject
             val id = event["id"]?.jsonPrimitive?.contentOrNull ?: continue
             val dateStr = event["date"]?.jsonPrimitive?.contentOrNull ?: continue
-            val startMs = runCatching { Instant.parse(dateStr).toEpochMilli() }.getOrDefault(0L)
+            val startMs = parseIsoInstant(dateStr)
 
             val comp = event["competitions"]?.jsonArray?.firstOrNull()?.jsonObject ?: continue
             val competitors = comp["competitors"]?.jsonArray ?: continue
