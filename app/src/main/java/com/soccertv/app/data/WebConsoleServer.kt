@@ -296,27 +296,59 @@ class WebConsoleServer(
         }
         sb.append("</div></div>")
 
-        // Favorite Teams
+        // Favorite Teams with live auto-suggest
         sb.append(
             """
             <div class="card">
               <h2>Favorite Teams (${favTeams.size})</h2>
-              <form method="POST" action="/toggle-team" style="display:flex;gap:8px;align-items:center">
-                <input type="text" name="team" placeholder="Add team name (e.g. Arsenal, Real Madrid)" required style="margin-top:0" />
+              <form id="team-form" method="POST" action="/toggle-team" style="display:flex;gap:8px;align-items:center">
+                <input id="team-input" type="text" name="team" placeholder="Start typing a team (e.g. Inter...)" autocomplete="off" required style="margin-top:0" />
                 <button type="submit" style="margin-top:0;white-space:nowrap">Add / Toggle</button>
               </form>
-              <div class="chips">
+              <div id="team-suggest" class="chips" style="margin-top:8px"></div>
+              <div class="chips" style="margin-top:12px">
             """.trimIndent()
         )
-        for (tm in allTeams.take(60)) {
-            val active = tm in favTeams
-            val cls = if (active) "chip-btn active" else "chip-btn"
-            val star = if (active) "★ " else "☆ "
+        for (tm in favTeams.sorted()) {
             sb.append(
-                "<form method='POST' action='/toggle-team'><input type='hidden' name='team' value='${esc(tm)}' /><button class='$cls' type='submit'>$star${esc(tm)}</button></form>"
+                "<form method='POST' action='/toggle-team'><input type='hidden' name='team' value='${esc(tm)}' /><button class='chip-btn active' type='submit'>★ ${esc(tm)}</button></form>"
             )
         }
         sb.append("</div></div>")
+
+        val jsTeams = allTeams.joinToString(",") { "\"" + it.replace("\\", "\\\\").replace("\"", "\\\"") + "\"" }
+        val jsFavs = favTeams.joinToString(",") { "\"" + it.replace("\\", "\\\\").replace("\"", "\\\"") + "\"" }
+        sb.append(
+            """
+            <script>
+              (function() {
+                const teams = [$jsTeams];
+                const favs = new Set([$jsFavs]);
+                const input = document.getElementById('team-input');
+                const box = document.getElementById('team-suggest');
+                const form = document.getElementById('team-form');
+                function render(q) {
+                  box.innerHTML = '';
+                  const term = (q || '').trim().toLowerCase();
+                  if (!term) return;
+                  const hits = teams.filter(t => t.toLowerCase().includes(term)).slice(0, 12);
+                  for (const name of hits) {
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = favs.has(name) ? 'chip-btn active' : 'chip-btn';
+                    btn.textContent = (favs.has(name) ? '★ ' : '+ ') + name;
+                    btn.onclick = function() {
+                      input.value = name;
+                      form.submit();
+                    };
+                    box.appendChild(btn);
+                  }
+                }
+                input.addEventListener('input', function() { render(input.value); });
+              })();
+            </script>
+            """.trimIndent()
+        )
 
         sb.append("</div></body></html>")
         return sb.toString()

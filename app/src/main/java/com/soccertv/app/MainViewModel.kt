@@ -80,7 +80,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             (fromMatches + fromEspn).distinct()
         },
         getAvailableTeams = {
-            _uiState.value.matches.flatMap { listOf(it.homeTeam, it.awayTeam) }.distinct()
+            val fromMatches = _uiState.value.matches.flatMap { listOf(it.homeTeam, it.awayTeam) }
+            (fromMatches + com.soccertv.app.data.KnownTeams.popularTeams).distinct()
         },
         onStateUpdated = {
             reloadFromStorage()

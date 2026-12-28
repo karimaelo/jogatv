@@ -1029,8 +1029,9 @@ fun FavoritesScreen(
     onMatchClick: (SoccerMatch) -> Unit
 ) {
     var teamSearch by remember { mutableStateOf("") }
-    val allTeamsInSchedule = remember(matches) {
-        matches.flatMap { listOf(it.homeTeam, it.awayTeam) }.distinct().sorted()
+    val allTeamsInSchedule = remember(matches, favoriteTeams) {
+        val fromMatches = matches.flatMap { listOf(it.homeTeam, it.awayTeam) }
+        (fromMatches + com.soccertv.app.data.KnownTeams.popularTeams + favoriteTeams).distinct().sorted()
     }
     val favMatches = remember(matches, favoriteTeams) {
         matches.filter { it.homeTeam in favoriteTeams || it.awayTeam in favoriteTeams }
