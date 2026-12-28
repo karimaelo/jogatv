@@ -645,7 +645,7 @@ fun MatchCard(
         if (match.startTimeMs == 0L) "" else {
             Instant.ofEpochMilli(match.startTimeMs)
                 .atZone(ZoneId.systemDefault())
-                .format(DateTimeFormatter.ofPattern("h:mm a z"))
+                .format(DateTimeFormatter.ofPattern("h:mm a"))
         }
     }
 
@@ -1697,11 +1697,36 @@ fun LineupPlayerRow(player: com.soccertv.app.data.LineupPlayer, isStarter: Boole
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "${if (player.jersey.isNotBlank()) "#${player.jersey} " else ""}${player.name}",
-                color = if (isStarter || focused) Color.White else Color.LightGray,
-                fontSize = if (isStarter) 14.sp else 13.sp
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                val badgeText = player.jersey.ifBlank {
+                    player.name.split(" ").mapNotNull { it.firstOrNull() }.take(2).joinToString("")
+                }
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .background(
+                            color = if (isStarter) AccentGreen.copy(alpha = 0.2f) else Color(0xFF243044),
+                            shape = CircleShape
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = badgeText,
+                        color = if (isStarter) AccentGreen else Color.LightGray,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = player.name,
+                    color = if (isStarter || focused) Color.White else Color.LightGray,
+                    fontSize = if (isStarter) 14.sp else 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.width(8.dp))
             Text(player.position, color = if (focused) FocusCyan else MutedText, fontSize = 12.sp)
         }
     }
