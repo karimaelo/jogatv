@@ -640,7 +640,7 @@ fun MatchCard(
         if (match.startTimeMs == 0L) "" else {
             Instant.ofEpochMilli(match.startTimeMs)
                 .atZone(ZoneId.systemDefault())
-                .format(DateTimeFormatter.ofPattern("h:mm a"))
+                .format(DateTimeFormatter.ofPattern("h:mm a z"))
         }
     }
 
@@ -682,17 +682,22 @@ fun MatchCard(
                 }
 
                 when (match.statusState) {
-                    "in" -> Text(
-                        text = "LIVE ${match.statusDetail}",
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .background(LiveRed, RoundedCornerShape(6.dp))
-                            .padding(horizontal = 8.dp, vertical = 2.dp)
-                    )
+                    "in" -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (localTime.isNotBlank()) {
+                            Text(text = localTime, color = MutedText, fontSize = 11.sp)
+                        }
+                        Text(
+                            text = "LIVE ${match.statusDetail}",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .background(LiveRed, RoundedCornerShape(6.dp))
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
                     "post" -> Text(
-                        text = match.statusDetail.ifBlank { "FT" },
+                        text = if (localTime.isNotBlank()) "$localTime • ${match.statusDetail.ifBlank { "FT" }}" else match.statusDetail.ifBlank { "FT" },
                         color = MutedText,
                         fontSize = 12.sp
                     )
