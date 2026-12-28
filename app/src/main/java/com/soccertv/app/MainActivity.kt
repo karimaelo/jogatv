@@ -171,6 +171,59 @@ fun SoccerTvApp(viewModel: MainViewModel) {
         return
     }
 
+    state.availableUpdate?.let { update ->
+        AlertDialog(
+            onDismissRequest = { if (!state.isDownloadingUpdate) viewModel.dismissUpdatePrompt() },
+            containerColor = CardDark,
+            title = {
+                Text(
+                    "Update Available (${update.versionTag})",
+                    color = Color.White,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column {
+                    Text(
+                        "A newer version of JogaTV is available on GitHub (current: v${state.currentVersion}).",
+                        color = MutedText,
+                        fontSize = 14.sp
+                    )
+                    if (update.releaseNotes.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(update.releaseNotes, color = Color.White, fontSize = 13.sp, maxLines = 4)
+                    }
+                    if (state.isDownloadingUpdate) {
+                        Spacer(Modifier.height(14.dp))
+                        Text(
+                            "Downloading update... ${state.downloadProgress}%",
+                            color = AccentGreen,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { viewModel.startUpdateDownload() },
+                    enabled = !state.isDownloadingUpdate,
+                    colors = ButtonDefaults.buttonColors(containerColor = AccentGreen, contentColor = Color.Black)
+                ) {
+                    Text(if (state.isDownloadingUpdate) "Downloading..." else "Update Now", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                if (!state.isDownloadingUpdate) {
+                    TextButton(onClick = { viewModel.dismissUpdatePrompt() }) {
+                        Text("Later", color = MutedText)
+                    }
+                }
+            }
+        )
+    }
+
     if (state.selectedMatch != null) {
         BackHandler { viewModel.closeMatch() }
         MatchDetailScreen(
@@ -279,12 +332,14 @@ fun SoccerTvApp(viewModel: MainViewModel) {
                 matches = state.matches,
                 favoriteLeagues = state.favoriteLeagues,
                 webConsoleUrl = state.webConsoleUrl,
+                currentVersion = state.currentVersion,
                 isSyncing = state.isSyncingSource,
                 onAddXtream = { n, u, user, pass -> viewModel.addXtreamSource(n, u, user, pass) },
                 onAddM3u = { n, url -> viewModel.addM3uSource(n, url) },
                 onRefreshSource = { viewModel.refreshSource(it) },
                 onRemoveSource = { viewModel.removeSource(it) },
-                onToggleFavoriteLeague = { viewModel.toggleFavoriteLeague(it) }
+                onToggleFavoriteLeague = { viewModel.toggleFavoriteLeague(it) },
+                onCheckUpdates = { viewModel.checkForUpdates(silent = false) }
             )
         }
     }
@@ -1123,12 +1178,14 @@ fun SourcesScreen(
     matches: List<SoccerMatch>,
     favoriteLeagues: Set<String>,
     webConsoleUrl: String,
+    currentVersion: String,
     isSyncing: Boolean,
     onAddXtream: (String, String, String, String) -> Unit,
     onAddM3u: (String, String) -> Unit,
     onRefreshSource: (String) -> Unit,
     onRemoveSource: (String) -> Unit,
-    onToggleFavoriteLeague: (String) -> Unit
+    onToggleFavoriteLeague: (String) -> Unit,
+    onCheckUpdates: () -> Unit
 ) {
     var mode by remember { mutableStateOf(SourceType.XTREAM) }
     var name by remember { mutableStateOf("") }
@@ -1145,7 +1202,19 @@ fun SourcesScreen(
             shape = RoundedCornerShape(14.dp)
         ) {
             Column(modifier = Modifier.padding(18.dp)) {
-                Text("Add IPTV Source", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Add IPTV Source", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    FilterChipButton(
+                        label = "v$currentVersion • Check Update",
+                        selected = false,
+                        icon = Icons.Default.Refresh,
+                        onClick = onCheckUpdates
+                    )
+                }
                 if (webConsoleUrl.isNotBlank()) {
                     Spacer(Modifier.height(8.dp))
                     Row(

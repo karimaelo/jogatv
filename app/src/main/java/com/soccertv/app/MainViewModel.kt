@@ -3,6 +3,8 @@ package com.soccertv.app
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.soccertv.app.data.AppUpdateInfo
+import com.soccertv.app.data.AppUpdater
 import com.soccertv.app.data.Channel
 import com.soccertv.app.data.ChannelMatcher
 import com.soccertv.app.data.MatchedChannel
@@ -46,6 +48,10 @@ data class MainUiState(
     val favoriteLeagues: Set<String> = emptySet(),
     val lastRefreshedTime: String = "",
     val webConsoleUrl: String = "",
+    val currentVersion: String = "1.0.0",
+    val availableUpdate: AppUpdateInfo? = null,
+    val isDownloadingUpdate: Boolean = false,
+    val downloadProgress: Int = 0,
     val selectedMatch: SoccerMatch? = null,
     val matchedChannels: List<MatchedChannel> = emptyList(),
     val isMatchingChannels: Boolean = false,
@@ -57,6 +63,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val playlistRepo = PlaylistRepository(application)
     private val scheduleRepo = SoccerScheduleRepository()
+    private val appUpdater = AppUpdater(application)
 
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
@@ -84,6 +91,55 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         loadInitialData()
         startAutoRefreshLoop()
         webConsole.start(viewModelScope)
+        checkForUpdates(silent = true)
+    }
+
+    fun checkForUpdates(silent: Boolean = false) {
+        viewModelScope.launch {
+            if (!silent) {
+                _uiState.update { it.copy(statusMessage = "Checking GitHub for updates...") }
+            }
+            val update = appUpdater.checkForUpdate()
+            if (update != null) {
+                _uiState.update { it.copy(availableUpdate = update, statusMessage = null) }
+            } else if (!silent) {
+                _uiState.update { it.copy(statusMessage = "You're on the latest version (v${appUpdater.getCurrentVersionName()}).") }
+            }
+        }
+    }
+
+    fun startUpdateDownload() {
+        val update = _uiState.value.availableUpdate ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isDownloadingUpdate = true, downloadProgress = 0) }
+            val result = appUpdater.downloadApk(update.downloadUrl) { pct ->
+                _uiState.update { it.copy(downloadProgress = pct) }
+            }
+            result.onSuccess { file ->
+                _uiState.update {
+                    it.copy(
+                        isDownloadingUpdate = false,
+                        availableUpdate = null,
+                        statusMessage = if (appUpdater.installApk(file)) {
+                            "Launching installer..."
+                        } else {
+                            "Allow 'Install unknown apps' for JogaTV, then tap Update again."
+                        }
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isDownloadingUpdate = false,
+                        statusMessage = "Update download failed: ${err.message}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissUpdatePrompt() {
+        _uiState.update { it.copy(availableUpdate = null) }
     }
 
     private fun reloadFromStorage() {
@@ -159,6 +215,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     favoriteLeagues = favLeagues,
                     selectedLeagueFilter = if (favLeagues.isNotEmpty()) "MY_LEAGUES" else "ALL",
                     webConsoleUrl = "http://$consoleIp:8888",
+                    currentVersion = appUpdater.getCurrentVersionName(),
                     isInitializing = false
                 )
             }
