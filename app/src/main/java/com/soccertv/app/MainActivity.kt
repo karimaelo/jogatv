@@ -76,6 +76,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -691,20 +692,153 @@ fun MatchesScreen(
                 Text("No soccer matches found for this selection.", color = MutedText, fontSize = 16.sp)
             }
         } else {
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 330.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-                contentPadding = PaddingValues(bottom = 24.dp)
+            val topGames = remember(filtered, state.favoriteTeams) {
+                filtered.filter {
+                    it.homeTeam in state.favoriteTeams ||
+                        it.awayTeam in state.favoriteTeams ||
+                        it.statusState == "in"
+                }.take(12)
+            }
+            val groupedByLeague = remember(filtered, state.favoriteLeagues) {
+                filtered.groupBy { it.leagueName }
+                    .entries
+                    .sortedByDescending { it.key in state.favoriteLeagues }
+                    .toList()
+            }
+            val datePrefix = remember(state.selectedDate, today) {
+                when (state.selectedDate) {
+                    today -> "Today"
+                    today.plusDays(1) -> "Tomorrow"
+                    today.minusDays(1) -> "Yesterday"
+                    else -> state.selectedDate.format(DateTimeFormatter.ofPattern("EEE M/d"))
+                }
+            }
+
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(22.dp),
+                contentPadding = PaddingValues(bottom = 28.dp)
             ) {
-                items(filtered, key = { it.id }) { match ->
-                    MatchCard(
-                        match = match,
-                        isHomeFav = match.homeTeam in state.favoriteTeams,
-                        isAwayFav = match.awayTeam in state.favoriteTeams,
-                        isLeagueFav = match.leagueName in state.favoriteLeagues,
-                        onClick = { onMatchClick(match) }
-                    )
+                if (topGames.isNotEmpty() && state.selectedLeagueFilter in setOf("ALL", "MY_LEAGUES")) {
+                    item(key = "section_top_games") {
+                        Column {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(bottom = 12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .background(Color(0xFF1E293B), CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Star,
+                                        contentDescription = null,
+                                        tint = FocusCyan,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = "Top Games",
+                                    color = Color.White,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+                            ) {
+                                items(topGames, key = { "top_${it.id}" }) { match ->
+                                    MatchCard(
+                                        match = match,
+                                        isHomeFav = match.homeTeam in state.favoriteTeams,
+                                        isAwayFav = match.awayTeam in state.favoriteTeams,
+                                        isLeagueFav = match.leagueName in state.favoriteLeagues,
+                                        datePrefix = datePrefix,
+                                        modifier = Modifier.width(256.dp),
+                                        onClick = { onMatchClick(match) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                items(groupedByLeague, key = { "league_${it.key}" }) { (leagueName, leagueMatches) ->
+                    val leagueLogo = leagueMatches.firstOrNull { it.leagueLogo.isNotBlank() }?.leagueLogo ?: ""
+                    val isFavLeague = leagueName in state.favoriteLeagues
+                    Column {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(bottom = 12.dp)
+                        ) {
+                            if (leagueLogo.isNotBlank()) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White)
+                                        .padding(3.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    AsyncImage(
+                                        model = leagueLogo,
+                                        contentDescription = leagueName,
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Fit
+                                    )
+                                }
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .background(Color(0xFF1E293B), CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.SportsSoccer,
+                                        contentDescription = null,
+                                        tint = AccentGreen,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = leagueName,
+                                color = Color.White,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (isFavLeague) {
+                                Spacer(Modifier.width(8.dp))
+                                Icon(
+                                    imageVector = Icons.Default.Star,
+                                    contentDescription = null,
+                                    tint = GoldStar,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+                        ) {
+                            items(leagueMatches, key = { "${leagueName}_${it.id}" }) { match ->
+                                MatchCard(
+                                    match = match,
+                                    isHomeFav = match.homeTeam in state.favoriteTeams,
+                                    isAwayFav = match.awayTeam in state.favoriteTeams,
+                                    isLeagueFav = isFavLeague,
+                                    datePrefix = datePrefix,
+                                    modifier = Modifier.width(256.dp),
+                                    onClick = { onMatchClick(match) }
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -758,16 +892,59 @@ fun FilterChipButton(
     }
 }
 
+private val FallbackTeamColors = listOf(
+    Color(0xFF4B83DC), // Royal Blue
+    Color(0xFFE89B3C), // Warm Amber
+    Color(0xFF4C9B63), // Pitch Green
+    Color(0xFFCB4A4A), // Crimson Red
+    Color(0xFF6B5CE7), // Indigo
+    Color(0xFF23968A), // Teal
+    Color(0xFFC87D3A), // Ochre
+    Color(0xFF8B4DC8)  // Purple
+)
+
+private fun resolveCardColors(match: SoccerMatch): Pair<Color, Color> {
+    fun parseOrFallback(hex: String, seed: String): Color {
+        val clean = hex.trim().removePrefix("#")
+        if (clean.length == 6) {
+            val rgb = clean.toIntOrNull(16)
+            if (rgb != null) return Color(0xFF000000.toInt() or rgb)
+        }
+        val idx = (seed.hashCode().let { if (it < 0) -it else it }) % FallbackTeamColors.size
+        return FallbackTeamColors[idx]
+    }
+
+    val home = parseOrFallback(match.homeColor, match.homeTeam)
+    var away = parseOrFallback(match.awayColor, match.awayTeam)
+
+    // Ensure crisp split contrast if both teams share a very similar color
+    val dr = kotlin.math.abs(home.red - away.red)
+    val dg = kotlin.math.abs(home.green - away.green)
+    val db = kotlin.math.abs(home.blue - away.blue)
+    if (dr + dg + db < 0.35f) {
+        val altIdx = ((match.awayTeam.hashCode().let { if (it < 0) -it else it }) + 1) % FallbackTeamColors.size
+        away = FallbackTeamColors[altIdx]
+        if (kotlin.math.abs(home.red - away.red) + kotlin.math.abs(home.green - away.green) + kotlin.math.abs(home.blue - away.blue) < 0.35f) {
+            away = Color(0xFFE89B3C)
+        }
+    }
+    return home to away
+}
+
 @Composable
 fun MatchCard(
     match: SoccerMatch,
     isHomeFav: Boolean,
     isAwayFav: Boolean,
     isLeagueFav: Boolean = false,
+    datePrefix: String = "",
+    modifier: Modifier = Modifier.fillMaxWidth(),
     onClick: () -> Unit
 ) {
-    val isFavorite = isHomeFav || isAwayFav
     var focused by remember { mutableStateOf(false) }
+    val (homeBg, awayBg) = remember(match.id, match.homeColor, match.awayColor) {
+        resolveCardColors(match)
+    }
     val localTime = remember(match.startTimeMs) {
         if (match.startTimeMs == 0L) "" else {
             Instant.ofEpochMilli(match.startTimeMs)
@@ -775,128 +952,179 @@ fun MatchCard(
                 .format(DateTimeFormatter.ofPattern("h:mm a"))
         }
     }
+    val badgeText = when (match.statusState) {
+        "in" -> "LIVE ${match.statusDetail}"
+        "post" -> if (localTime.isNotBlank()) "$localTime • ${match.statusDetail.ifBlank { "FT" }}" else match.statusDetail.ifBlank { "FT" }
+        else -> if (datePrefix.isNotBlank() && localTime.isNotBlank()) "$datePrefix $localTime" else localTime
+    }
 
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = if (focused) 1.03f else 1f
+                scaleY = if (focused) 1.03f else 1f
+            }
             .onFocusChanged { focused = it.isFocused }
             .clickable { onClick() }
             .focusable(),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = if (focused) CardFocused else CardDark),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF111827)),
         border = BorderStroke(
-            width = if (focused) 2.5.dp else 1.dp,
+            width = if (focused) 3.dp else 1.dp,
             color = when {
-                focused -> FocusCyan
-                isFavorite -> GoldStar.copy(alpha = 0.6f)
+                focused -> Color.White
+                isHomeFav || isAwayFav -> GoldStar.copy(alpha = 0.55f)
                 else -> Color(0xFF243044)
             }
         )
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        Column {
+            // Split-Color Team Crest Banner
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(112.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    if (isLeagueFav) {
-                        Icon(Icons.Default.Star, null, tint = GoldStar, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                    }
-                    Text(
-                        text = match.leagueName,
-                        color = MutedText,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-
-                when (match.statusState) {
-                    "in" -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (localTime.isNotBlank()) {
-                            Text(text = localTime, color = MutedText, fontSize = 11.sp)
+                Row(modifier = Modifier.fillMaxSize()) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .background(homeBg),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (match.homeLogo.isNotBlank()) {
+                            AsyncImage(
+                                model = match.homeLogo,
+                                contentDescription = match.homeTeam,
+                                modifier = Modifier
+                                    .padding(top = 14.dp)
+                                    .size(58.dp),
+                                contentScale = ContentScale.Fit
+                            )
+                        } else {
+                            Text(
+                                text = match.homeShort.take(3).uppercase(),
+                                color = Color.White,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
-                        Text(
-                            text = "LIVE ${match.statusDetail}",
-                            color = Color.White,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .background(LiveRed, RoundedCornerShape(6.dp))
-                                .padding(horizontal = 8.dp, vertical = 2.dp)
-                        )
                     }
-                    "post" -> Text(
-                        text = if (localTime.isNotBlank()) "$localTime • ${match.statusDetail.ifBlank { "FT" }}" else match.statusDetail.ifBlank { "FT" },
-                        color = MutedText,
-                        fontSize = 12.sp
-                    )
-                    else -> Text(
-                        text = localTime,
-                        color = AccentGreen,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .background(awayBg),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (match.awayLogo.isNotBlank()) {
+                            AsyncImage(
+                                model = match.awayLogo,
+                                contentDescription = match.awayTeam,
+                                modifier = Modifier
+                                    .padding(top = 14.dp)
+                                    .size(58.dp),
+                                contentScale = ContentScale.Fit
+                            )
+                        } else {
+                            Text(
+                                text = match.awayShort.take(3).uppercase(),
+                                color = Color.White,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                 }
-            }
 
-            Spacer(Modifier.height(12.dp))
-
-            // Home Team
-            TeamScoreRow(
-                name = match.homeTeam,
-                logo = match.homeLogo,
-                score = if (match.statusState != "pre") match.homeScore else "",
-                isFav = isHomeFav
-            )
-            Spacer(Modifier.height(8.dp))
-            // Away Team
-            TeamScoreRow(
-                name = match.awayTeam,
-                logo = match.awayLogo,
-                score = if (match.statusState != "pre") match.awayScore else "",
-                isFav = isAwayFav
-            )
-
-            Spacer(Modifier.height(12.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = if (match.broadcasters.isNotEmpty()) {
-                        "TV: ${match.broadcasters.joinToString(", ")}"
-                    } else {
-                        "Click to find channels"
-                    },
-                    color = MutedText,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-
-                if (match.broadcasters.isNotEmpty()) {
-                    Spacer(Modifier.width(8.dp))
+                // Top-left floating time / LIVE pill
+                if (badgeText.isNotBlank()) {
                     Text(
-                        text = "${match.broadcasters.size} TV",
-                        color = AccentGreen,
+                        text = badgeText,
+                        color = Color.White,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier
-                            .background(AccentGreen.copy(alpha = 0.15f), RoundedCornerShape(6.dp))
-                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                            .align(Alignment.TopStart)
+                            .padding(8.dp)
+                            .background(
+                                color = if (match.statusState == "in") LiveRed else Color(0xCC0B1120),
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                            .padding(horizontal = 9.dp, vertical = 3.dp)
+                    )
+                }
+
+                // Top-right TV count pill
+                if (match.broadcasters.isNotEmpty()) {
+                    Text(
+                        text = "${match.broadcasters.size} TV",
+                        color = AccentGreen,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                            .background(Color(0xCC0B1120), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 7.dp, vertical = 3.dp)
                     )
                 }
             }
+
+            // Bottom Dark Footer with Team Names, Stars & Scores
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF111827))
+                    .padding(horizontal = 13.dp, vertical = 11.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                BroadcastTeamLine(
+                    name = match.homeTeam,
+                    score = if (match.statusState != "pre") match.homeScore else "",
+                    isFav = isHomeFav
+                )
+                BroadcastTeamLine(
+                    name = match.awayTeam,
+                    score = if (match.statusState != "pre") match.awayScore else "",
+                    isFav = isAwayFav
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun BroadcastTeamLine(name: String, score: String, isFav: Boolean) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+            Text(
+                text = name,
+                color = Color.White,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            if (isFav) {
+                Spacer(Modifier.width(5.dp))
+                Icon(Icons.Default.Star, null, tint = GoldStar, modifier = Modifier.size(14.dp))
+            }
+        }
+        if (score.isNotBlank()) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = score,
+                color = Color.White,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
         }
     }
 }

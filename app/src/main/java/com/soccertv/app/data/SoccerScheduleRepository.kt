@@ -108,6 +108,24 @@ class SoccerScheduleRepository {
         espnMatches
     }
 
+    private fun pickUsableTeamColor(primary: String?, alt: String?): String {
+        fun isGood(hex: String?): Boolean {
+            val clean = hex?.trim()?.removePrefix("#") ?: return false
+            if (clean.length != 6) return false
+            val rgb = clean.toIntOrNull(16) ?: return false
+            val r = (rgb shr 16) and 0xFF
+            val g = (rgb shr 8) and 0xFF
+            val b = rgb and 0xFF
+            val luma = 0.299 * r + 0.587 * g + 0.114 * b
+            return luma in 38.0..225.0
+        }
+        return when {
+            isGood(primary) -> primary!!.trim().removePrefix("#")
+            isGood(alt) -> alt!!.trim().removePrefix("#")
+            else -> ""
+        }
+    }
+
     private fun parseIsoInstant(dateStr: String): Long {
         return runCatching { Instant.parse(dateStr).toEpochMilli() }
             .recoverCatching { OffsetDateTime.parse(dateStr).toInstant().toEpochMilli() }
@@ -130,7 +148,10 @@ class SoccerScheduleRepository {
                 km.copy(
                     homeTeam = em.homeTeam,
                     awayTeam = em.awayTeam,
-                    leagueName = em.leagueName
+                    leagueName = em.leagueName,
+                    leagueLogo = em.leagueLogo.ifBlank { km.leagueLogo },
+                    homeColor = em.homeColor,
+                    awayColor = em.awayColor
                 )
             } else {
                 km
@@ -261,6 +282,7 @@ class SoccerScheduleRepository {
             val compId = compInfo?.get("id")?.jsonPrimitive?.contentOrNull ?: "kooora"
             val rawCompName = compInfo?.get("name")?.jsonPrimitive?.contentOrNull ?: "Football"
             val compName = mapKoooraLeagueName(rawCompName)
+            val compLogo = compInfo?.get("image")?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull ?: ""
             val matchArr = compObj["matches"]?.jsonArray ?: continue
 
             for (mElem in matchArr) {
@@ -315,6 +337,7 @@ class SoccerScheduleRepository {
                         id = id,
                         leagueCode = compId,
                         leagueName = compName,
+                        leagueLogo = compLogo,
                         homeTeam = homeName,
                         awayTeam = awayName,
                         homeShort = homeShort,
@@ -441,8 +464,10 @@ class SoccerScheduleRepository {
         }
 
         val root = json.parseToJsonElement(body).jsonObject
-        val leagueTitle = root["leagues"]?.jsonArray?.firstOrNull()?.jsonObject
-            ?.get("name")?.jsonPrimitive?.contentOrNull ?: league.displayName
+        val leagueObj = root["leagues"]?.jsonArray?.firstOrNull()?.jsonObject
+        val leagueTitle = leagueObj?.get("name")?.jsonPrimitive?.contentOrNull ?: league.displayName
+        val leagueLogo = leagueObj?.get("logos")?.jsonArray?.firstOrNull()?.jsonObject
+            ?.get("href")?.jsonPrimitive?.contentOrNull ?: ""
         val events = root["events"]?.jsonArray ?: return emptyList()
 
         val matches = mutableListOf<SoccerMatch>()
@@ -472,6 +497,14 @@ class SoccerScheduleRepository {
             val awayShort = awayTeamObj["shortDisplayName"]?.jsonPrimitive?.contentOrNull ?: awayName
             val homeLogo = homeTeamObj["logo"]?.jsonPrimitive?.contentOrNull ?: ""
             val awayLogo = awayTeamObj["logo"]?.jsonPrimitive?.contentOrNull ?: ""
+            val homeColor = pickUsableTeamColor(
+                homeTeamObj["color"]?.jsonPrimitive?.contentOrNull,
+                homeTeamObj["alternateColor"]?.jsonPrimitive?.contentOrNull
+            )
+            val awayColor = pickUsableTeamColor(
+                awayTeamObj["color"]?.jsonPrimitive?.contentOrNull,
+                awayTeamObj["alternateColor"]?.jsonPrimitive?.contentOrNull
+            )
 
             val homeScore = homeObj["score"]?.jsonPrimitive?.contentOrNull ?: ""
             val awayScore = awayObj["score"]?.jsonPrimitive?.contentOrNull ?: ""
@@ -497,12 +530,15 @@ class SoccerScheduleRepository {
                     id = id,
                     leagueCode = league.code,
                     leagueName = leagueTitle,
+                    leagueLogo = leagueLogo,
                     homeTeam = homeName,
                     awayTeam = awayName,
                     homeShort = homeShort,
                     awayShort = awayShort,
                     homeLogo = homeLogo,
                     awayLogo = awayLogo,
+                    homeColor = homeColor,
+                    awayColor = awayColor,
                     homeScore = homeScore,
                     awayScore = awayScore,
                     startTimeMs = startMs,
