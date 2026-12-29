@@ -308,6 +308,7 @@ fun SoccerTvApp(viewModel: MainViewModel) {
                     favoriteTeams = state.favoriteTeams,
                     favoriteLeagues = state.favoriteLeagues,
                     matches = state.matches,
+                    selectedDate = state.selectedDate,
                     allTeams = state.allTeams,
                     onToggleFavorite = { viewModel.toggleFavoriteTeam(it) },
                     onMatchClick = { viewModel.openMatch(it) }
@@ -1729,12 +1730,22 @@ fun FavoritesScreen(
     favoriteTeams: Set<String>,
     favoriteLeagues: Set<String>,
     matches: List<SoccerMatch>,
+    selectedDate: LocalDate,
     allTeams: List<String>,
     onToggleFavorite: (String) -> Unit,
     onMatchClick: (SoccerMatch) -> Unit
 ) {
     var showTeamPicker by remember { mutableStateOf(false) }
     var teamSearch by remember { mutableStateOf("") }
+    val datePrefix = remember(selectedDate) {
+        val today = LocalDate.now()
+        when (selectedDate) {
+            today -> "Today"
+            today.plusDays(1) -> "Tomorrow"
+            today.minusDays(1) -> "Yesterday"
+            else -> selectedDate.format(DateTimeFormatter.ofPattern("EEE M/d"))
+        }
+    }
     val allTeamsInSchedule = remember(matches, allTeams, favoriteTeams) {
         val fromMatches = matches.flatMap { listOf(it.homeTeam, it.awayTeam) }
         (fromMatches + allTeams + com.soccertv.app.data.KnownTeams.popularTeams + favoriteTeams).distinct().sorted()
@@ -1762,7 +1773,7 @@ fun FavoritesScreen(
                 color = Color.White
             )
             FilterChipButton(
-                label = if (showTeamPicker) "Show Matches (${favMatches.size})" else "+ Add / Manage Teams",
+                label = if (showTeamPicker) "Show Matches (${favMatches.size})" else "Add / Manage Teams",
                 selected = showTeamPicker,
                 icon = if (showTeamPicker) Icons.Default.SportsSoccer else Icons.Default.Add,
                 onClick = { showTeamPicker = !showTeamPicker }
@@ -1774,7 +1785,7 @@ fun FavoritesScreen(
         // Full-width horizontal Favorite Team chips (nothing cut off!)
         if (favoriteTeams.isEmpty()) {
             Text(
-                "No favorite teams yet. Click '+ Add / Manage Teams' to star your favorite clubs.",
+                "No favorite teams yet. Click 'Add / Manage Teams' to star your favorite clubs.",
                 color = MutedText,
                 fontSize = 14.sp
             )
@@ -1875,10 +1886,10 @@ fun FavoritesScreen(
                 }
             } else {
                 LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 330.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    columns = GridCells.FixedSize(196.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
-                    contentPadding = PaddingValues(bottom = 24.dp)
+                    contentPadding = PaddingValues(start = 4.dp, top = 4.dp, end = 4.dp, bottom = 24.dp)
                 ) {
                     items(favMatches, key = { it.id }) { match ->
                         MatchCard(
@@ -1886,6 +1897,8 @@ fun FavoritesScreen(
                             isHomeFav = match.homeTeam in favoriteTeams || match.homeKey in favoriteTeams,
                             isAwayFav = match.awayTeam in favoriteTeams || match.awayKey in favoriteTeams,
                             isLeagueFav = match.leagueName in favoriteLeagues,
+                            datePrefix = datePrefix,
+                            modifier = Modifier.width(196.dp),
                             onClick = { onMatchClick(match) }
                         )
                     }
