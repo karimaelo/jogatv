@@ -429,11 +429,13 @@ fun SideNavItem(
     var focused by remember { mutableStateOf(false) }
     val bgColor = when {
         focused -> Color.White
-        selected -> Color.White.copy(alpha = 0.92f)
+        selected -> AccentGreen.copy(alpha = 0.20f)
         else -> Color.Transparent
     }
     val fgColor = when {
-        focused || selected -> Color(0xFF0F172A)
+        focused && selected -> Color(0xFF15803D)
+        focused -> Color(0xFF0F172A)
+        selected -> AccentGreen
         else -> Color(0xFFCBD5E1)
     }
 
@@ -446,7 +448,11 @@ fun SideNavItem(
             .focusable(),
         shape = RoundedCornerShape(28.dp),
         color = bgColor,
-        border = if (focused) BorderStroke(2.dp, FocusCyan) else null
+        border = when {
+            focused -> BorderStroke(2.dp, AccentGreen)
+            selected -> BorderStroke(1.dp, AccentGreen.copy(alpha = 0.55f))
+            else -> null
+        }
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
