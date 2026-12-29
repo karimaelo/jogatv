@@ -54,6 +54,7 @@ data class MainUiState(
     val availableUpdate: AppUpdateInfo? = null,
     val isDownloadingUpdate: Boolean = false,
     val downloadProgress: Int = 0,
+    val updateError: String? = null,
     val selectedMatch: SoccerMatch? = null,
     val matchedChannels: List<MatchedChannel> = emptyList(),
     val isMatchingChannels: Boolean = false,
@@ -116,27 +117,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun startUpdateDownload() {
         val update = _uiState.value.availableUpdate ?: return
         viewModelScope.launch {
-            _uiState.update { it.copy(isDownloadingUpdate = true, downloadProgress = 0) }
+            _uiState.update { it.copy(isDownloadingUpdate = true, downloadProgress = 0, updateError = null) }
             val result = appUpdater.downloadApk(update.downloadUrl) { pct ->
                 _uiState.update { it.copy(downloadProgress = pct) }
             }
             result.onSuccess { file ->
-                _uiState.update {
-                    it.copy(
-                        isDownloadingUpdate = false,
-                        availableUpdate = null,
-                        statusMessage = if (appUpdater.installApk(file)) {
-                            "Launching installer..."
-                        } else {
-                            "Allow 'Install unknown apps' for JogaTV, then tap Update again."
-                        }
-                    )
+                val installErr = appUpdater.installApk(file)
+                if (installErr == null) {
+                    _uiState.update {
+                        it.copy(
+                            isDownloadingUpdate = false,
+                            availableUpdate = null,
+                            updateError = null,
+                            statusMessage = "Launching installer..."
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            isDownloadingUpdate = false,
+                            updateError = installErr
+                        )
+                    }
                 }
             }.onFailure { err ->
                 _uiState.update {
                     it.copy(
                         isDownloadingUpdate = false,
-                        statusMessage = "Update download failed: ${err.message}"
+                        updateError = "Download failed: ${err.message ?: "Network error"}"
                     )
                 }
             }
@@ -144,7 +152,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun dismissUpdatePrompt() {
-        _uiState.update { it.copy(availableUpdate = null) }
+        _uiState.update { it.copy(availableUpdate = null, updateError = null) }
     }
 
     private fun reloadFromStorage() {

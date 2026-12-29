@@ -198,12 +198,17 @@ fun SoccerTvApp(viewModel: MainViewModel) {
                     }
                     if (state.isDownloadingUpdate) {
                         Spacer(Modifier.height(14.dp))
+                        val pctText = if (state.downloadProgress > 0) "${state.downloadProgress}%" else "starting..."
                         Text(
-                            "Downloading update... ${state.downloadProgress}%",
+                            "Downloading update... $pctText",
                             color = AccentGreen,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold
                         )
+                    }
+                    state.updateError?.let { err ->
+                        Spacer(Modifier.height(12.dp))
+                        Text(err, color = LiveRed, fontSize = 13.sp)
                     }
                 }
             },
