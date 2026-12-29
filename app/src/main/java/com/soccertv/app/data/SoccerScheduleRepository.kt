@@ -94,7 +94,8 @@ class SoccerScheduleRepository {
         if (source == ScheduleSource.KOOORA && date == today) {
             val koooraMatches = runCatching { fetchKoooraTodayMatches() }.getOrDefault(emptyList())
             if (koooraMatches.isNotEmpty()) {
-                return@withContext koooraMatches
+                val espnToday = runCatching { fetchEspnMatchesForDate(today) }.getOrDefault(emptyList())
+                return@withContext enrichKoooraWithEspnNames(koooraMatches, espnToday)
             }
         }
         val espnMatches = fetchEspnMatchesForDate(date)
@@ -111,6 +112,67 @@ class SoccerScheduleRepository {
         return runCatching { Instant.parse(dateStr).toEpochMilli() }
             .recoverCatching { OffsetDateTime.parse(dateStr).toInstant().toEpochMilli() }
             .getOrDefault(0L)
+    }
+
+    private fun enrichKoooraWithEspnNames(
+        koooraMatches: List<SoccerMatch>,
+        espnMatches: List<SoccerMatch>
+    ): List<SoccerMatch> {
+        if (espnMatches.isEmpty()) return koooraMatches
+        return koooraMatches.map { km ->
+            val em = espnMatches.firstOrNull { e ->
+                val timeClose = kotlin.math.abs(e.startTimeMs - km.startTimeMs) <= 10 * 60_000L
+                val codeMatch = (km.homeShort.isNotBlank() && e.homeShort.equals(km.homeShort, ignoreCase = true)) ||
+                    (km.awayShort.isNotBlank() && e.awayShort.equals(km.awayShort, ignoreCase = true))
+                timeClose && codeMatch
+            }
+            if (em != null) {
+                km.copy(
+                    homeTeam = em.homeTeam,
+                    awayTeam = em.awayTeam,
+                    leagueName = em.leagueName
+                )
+            } else {
+                km
+            }
+        }
+    }
+
+    private fun mapKoooraTeamName(arabicName: String): String {
+        val map = mapOf(
+            "مانشستر سيتي" to "Manchester City",
+            "مانشستر يونايتد" to "Manchester United",
+            "أرسنال" to "Arsenal",
+            "ارسنال" to "Arsenal",
+            "ليفربول" to "Liverpool",
+            "تشيلسي" to "Chelsea",
+            "توتنهام" to "Tottenham Hotspur",
+            "نيوكاسل" to "Newcastle United",
+            "أستون فيلا" to "Aston Villa",
+            "ريال مدريد" to "Real Madrid",
+            "برشلونة" to "Barcelona",
+            "أتلتيكو مدريد" to "Atlético Madrid",
+            "باريس سان جيرمان" to "Paris Saint-Germain",
+            "بايرن ميونخ" to "Bayern Munich",
+            "بوروسيا دورتموند" to "Borussia Dortmund",
+            "باير ليفركوزن" to "Bayer Leverkusen",
+            "إنتر ميلان" to "Inter Milan",
+            "انتر ميلان" to "Inter Milan",
+            "ميلان" to "AC Milan",
+            "يوفنتوس" to "Juventus",
+            "نابولي" to "Napoli",
+            "روما" to "AS Roma",
+            "كومو" to "Como",
+            "الهلال" to "Al-Hilal",
+            "النصر" to "Al-Nassr",
+            "الاتحاد" to "Al-Ittihad",
+            "الأهلي" to "Al-Ahli",
+            "إنتر ميامي" to "Inter Miami"
+        )
+        for ((ar, en) in map) {
+            if (arabicName.contains(ar)) return en
+        }
+        return arabicName
     }
 
     private fun mapKoooraLeagueName(arabicName: String): String {
@@ -209,8 +271,8 @@ class SoccerScheduleRepository {
 
                 val teamA = m["teamA"]?.jsonObject ?: continue
                 val teamB = m["teamB"]?.jsonObject ?: continue
-                val homeName = teamA["name"]?.jsonPrimitive?.contentOrNull ?: "Home"
-                val awayName = teamB["name"]?.jsonPrimitive?.contentOrNull ?: "Away"
+                val homeName = mapKoooraTeamName(teamA["name"]?.jsonPrimitive?.contentOrNull ?: "Home")
+                val awayName = mapKoooraTeamName(teamB["name"]?.jsonPrimitive?.contentOrNull ?: "Away")
                 val homeShort = teamA["codeName"]?.jsonPrimitive?.contentOrNull ?: homeName
                 val awayShort = teamB["codeName"]?.jsonPrimitive?.contentOrNull ?: awayName
                 val homeLogo = teamA["image"]?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull ?: ""
