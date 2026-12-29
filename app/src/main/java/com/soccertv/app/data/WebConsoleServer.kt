@@ -73,7 +73,9 @@ class WebConsoleServer(
             val parts = requestLine.split(" ")
             if (parts.size < 2) return
             val method = parts[0]
-            val path = parts[1].substringBefore("?")
+            val rawTarget = parts[1]
+            val path = rawTarget.substringBefore("?")
+            val queryString = rawTarget.substringAfter("?", "")
 
             var contentLength = 0
             while (true) {
@@ -82,6 +84,14 @@ class WebConsoleServer(
                 if (header.startsWith("Content-Length:", ignoreCase = true)) {
                     contentLength = header.substringAfter(":").trim().toIntOrNull() ?: 0
                 }
+            }
+
+            if (method == "GET" && path == "/channels-search") {
+                val params = parseForm(queryString)
+                val q = params["q"].orEmpty().trim()
+                val jsonBody = searchChannelsJson(q)
+                writeHttpResponse(out, 200, "application/json; charset=utf-8", jsonBody)
+                return
             }
 
             var statusBanner = ""
@@ -171,14 +181,53 @@ class WebConsoleServer(
                 }
                 "Updated favorite leagues."
             }
+            "/toggle-channel" -> {
+                val channelId = form["channelId"].orEmpty().trim()
+                if (channelId.isNotEmpty()) {
+                    repo.toggleFavoriteChannel(channelId)
+                    onStateUpdated()
+                }
+                "Updated favorite channels."
+            }
             else -> ""
         }
+    }
+
+    private suspend fun searchChannelsJson(query: String): String {
+        if (query.length < 2) return "[]"
+        val channels = repo.getChannels()
+        val favChannels = repo.getFavoriteChannels()
+        val hits = channels.asSequence()
+            .filter { it.name.contains(query, ignoreCase = true) || it.groupTitle.contains(query, ignoreCase = true) }
+            .take(25)
+            .toList()
+        return buildString {
+            append("[")
+            hits.forEachIndexed { idx, ch ->
+                if (idx > 0) append(",")
+                val idEsc = jsonEsc(ch.id)
+                val nameEsc = jsonEsc(ch.name)
+                val grpEsc = jsonEsc(ch.groupTitle)
+                val isFav = ch.id in favChannels
+                append("{\"id\":\"$idEsc\",\"name\":\"$nameEsc\",\"group\":\"$grpEsc\",\"fav\":$isFav}")
+            }
+            append("]")
+        }
+    }
+
+    private fun jsonEsc(s: String): String {
+        return s.replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+            .replace("\n", " ")
+            .replace("\r", " ")
     }
 
     private suspend fun renderHtml(banner: String): String {
         val sources = repo.getSources()
         val favTeams = repo.getFavoriteTeams()
         val favLeagues = repo.getFavoriteLeagues()
+        val favChannelIds = repo.getFavoriteChannels()
+        val favChannelList = repo.getChannels().filter { it.id in favChannelIds }.sortedBy { it.name }
         val allLeagues = (getAvailableLeagues() + favLeagues).distinct().sorted()
         val allTeams = (getAvailableTeams() + favTeams).distinct().sorted()
 
@@ -327,6 +376,26 @@ class WebConsoleServer(
         }
         sb.append("</div></div>")
 
+        // Favorite Channels with live search
+        sb.append(
+            """
+            <div class="card">
+              <h2>Favorite Channels (${favChannelList.size})</h2>
+              <form id="ch-form" method="POST" action="/toggle-channel" style="display:flex;gap:8px;align-items:center">
+                <input id="ch-id-input" type="hidden" name="channelId" value="" />
+                <input id="ch-search" type="text" placeholder="Search your channels to favorite (e.g. beIN, Sky, TNT...)" autocomplete="off" style="margin-top:0" />
+              </form>
+              <div id="ch-suggest" class="chips" style="margin-top:8px"></div>
+              <div class="chips" style="margin-top:12px">
+            """.trimIndent()
+        )
+        for (ch in favChannelList) {
+            sb.append(
+                "<form method='POST' action='/toggle-channel'><input type='hidden' name='channelId' value='${esc(ch.id)}' /><button class='chip-btn active' type='submit'>★ ${esc(ch.name)} ✕</button></form>"
+            )
+        }
+        sb.append("</div></div>")
+
         val jsTeams = allTeams.joinToString(",") { "\"" + it.replace("\\", "\\\\").replace("\"", "\\\"") + "\"" }
         val jsFavs = favTeams.joinToString(",") { "\"" + it.replace("\\", "\\\\").replace("\"", "\\\"") + "\"" }
         sb.append(
@@ -356,6 +425,35 @@ class WebConsoleServer(
                   }
                 }
                 input.addEventListener('input', function() { render(input.value); });
+
+                const chInput = document.getElementById('ch-search');
+                const chBox = document.getElementById('ch-suggest');
+                const chForm = document.getElementById('ch-form');
+                const chIdInput = document.getElementById('ch-id-input');
+                let chTimer = null;
+                chInput.addEventListener('input', function() {
+                  clearTimeout(chTimer);
+                  const q = (chInput.value || '').trim();
+                  if (q.length < 2) { chBox.innerHTML = ''; return; }
+                  chTimer = setTimeout(async function() {
+                    try {
+                      const res = await fetch('/channels-search?q=' + encodeURIComponent(q));
+                      const items = await res.json();
+                      chBox.innerHTML = '';
+                      for (const ch of items) {
+                        const btn = document.createElement('button');
+                        btn.type = 'button';
+                        btn.className = ch.fav ? 'chip-btn active' : 'chip-btn';
+                        btn.textContent = (ch.fav ? '★ ' : '+ ') + ch.name;
+                        btn.onclick = function() {
+                          chIdInput.value = ch.id;
+                          chForm.submit();
+                        };
+                        chBox.appendChild(btn);
+                      }
+                    } catch (e) {}
+                  }, 180);
+                });
               })();
             </script>
             """.trimIndent()

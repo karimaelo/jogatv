@@ -81,6 +81,7 @@ object ChannelMatcher {
     fun findMatchingChannels(
         match: SoccerMatch,
         indexedChannels: List<IndexedChannel>,
+        favoriteChannelIds: Set<String> = emptySet(),
         maxResults: Int = 60
     ): List<MatchedChannel> {
         if (indexedChannels.isEmpty()) return emptyList()
@@ -176,9 +177,11 @@ object ChannelMatcher {
             }
 
             if (bestScore > 0) {
-                val finalScore = bestScore + if (item.isSportsGroup) 15 else 0
+                val isFav = item.channel.id in favoriteChannelIds
+                val finalScore = bestScore + (if (item.isSportsGroup) 15 else 0) + (if (isFav) 100 else 0)
+                val finalReason = if (isFav) "★ Favorite • $reason" else reason
                 if (finalScore >= 45) {
-                    results.add(MatchedChannel(item.channel, reason, finalScore))
+                    results.add(MatchedChannel(item.channel, finalReason, finalScore))
                 }
             }
         }

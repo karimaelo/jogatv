@@ -48,6 +48,7 @@ data class MainUiState(
     val channels: List<Channel> = emptyList(),
     val favoriteTeams: Set<String> = emptySet(),
     val favoriteLeagues: Set<String> = emptySet(),
+    val favoriteChannels: Set<String> = emptySet(),
     val allTeams: List<String> = emptyList(),
     val lastRefreshedTime: String = "",
     val webConsoleUrl: String = "",
@@ -162,6 +163,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val channels = playlistRepo.getChannels()
             val favs = playlistRepo.getFavoriteTeams()
             val favLeagues = playlistRepo.getFavoriteLeagues()
+            val favChannels = playlistRepo.getFavoriteChannels()
             indexedChannels = withContext(Dispatchers.Default) {
                 ChannelMatcher.buildIndex(channels)
             }
@@ -176,6 +178,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     channels = channels,
                     favoriteTeams = favs,
                     favoriteLeagues = favLeagues,
+                    favoriteChannels = favChannels,
                     selectedLeagueFilter = nextFilter
                 )
             }
@@ -215,6 +218,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val channels = playlistRepo.getChannels()
             val favs = playlistRepo.getFavoriteTeams()
             val favLeagues = playlistRepo.getFavoriteLeagues()
+            val favChannels = playlistRepo.getFavoriteChannels()
 
             indexedChannels = withContext(Dispatchers.Default) {
                 ChannelMatcher.buildIndex(channels)
@@ -227,6 +231,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     channels = channels,
                     favoriteTeams = favs,
                     favoriteLeagues = favLeagues,
+                    favoriteChannels = favChannels,
                     selectedLeagueFilter = if (favLeagues.isNotEmpty()) "MY_LEAGUES" else "ALL",
                     webConsoleUrl = "http://$consoleIp:8888",
                     currentVersion = appUpdater.getCurrentVersionName(),
@@ -301,8 +306,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         viewModelScope.launch {
+            val favCh = _uiState.value.favoriteChannels
             val matched = withContext(Dispatchers.Default) {
-                ChannelMatcher.findMatchingChannels(match, indexedChannels)
+                ChannelMatcher.findMatchingChannels(match, indexedChannels, favCh)
             }
             _uiState.update {
                 if (it.selectedMatch?.id == match.id) {
@@ -352,6 +358,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val updated = playlistRepo.toggleFavoriteTeam(teamName)
             _uiState.update { it.copy(favoriteTeams = updated) }
+        }
+    }
+
+    fun toggleFavoriteChannel(channelId: String) {
+        viewModelScope.launch {
+            val updated = playlistRepo.toggleFavoriteChannel(channelId)
+            _uiState.update { it.copy(favoriteChannels = updated) }
+            val openMatch = _uiState.value.selectedMatch
+            if (openMatch != null) {
+                val matched = withContext(Dispatchers.Default) {
+                    ChannelMatcher.findMatchingChannels(openMatch, indexedChannels, updated)
+                }
+                _uiState.update {
+                    if (it.selectedMatch?.id == openMatch.id) it.copy(matchedChannels = matched) else it
+                }
+            }
         }
     }
 

@@ -35,6 +35,7 @@ class PlaylistRepository(private val context: Context) {
     private val channelsFile = File(context.filesDir, "channels.json")
     private val favoritesFile = File(context.filesDir, "favorite_teams.json")
     private val favoriteLeaguesFile = File(context.filesDir, "favorite_leagues.json")
+    private val favoriteChannelsFile = File(context.filesDir, "favorite_channels.json")
 
     suspend fun getSources(): List<PlaylistSource> = withContext(Dispatchers.IO) {
         if (!sourcesFile.exists()) return@withContext emptyList()
@@ -91,6 +92,24 @@ class PlaylistRepository(private val context: Context) {
             current.add(leagueName)
         }
         favoriteLeaguesFile.writeText(json.encodeToString(current))
+        current
+    }
+
+    suspend fun getFavoriteChannels(): Set<String> = withContext(Dispatchers.IO) {
+        if (!favoriteChannelsFile.exists()) return@withContext emptySet()
+        runCatching {
+            json.decodeFromString<Set<String>>(favoriteChannelsFile.readText())
+        }.getOrDefault(emptySet())
+    }
+
+    suspend fun toggleFavoriteChannel(channelId: String): Set<String> = withContext(Dispatchers.IO) {
+        val current = getFavoriteChannels().toMutableSet()
+        if (current.contains(channelId)) {
+            current.remove(channelId)
+        } else {
+            current.add(channelId)
+        }
+        favoriteChannelsFile.writeText(json.encodeToString(current))
         current
     }
 

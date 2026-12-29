@@ -261,7 +261,9 @@ fun SoccerTvApp(viewModel: MainViewModel) {
             isLoadingLineups = state.isLoadingLineups,
             allChannels = state.channels,
             favoriteTeams = state.favoriteTeams,
+            favoriteChannels = state.favoriteChannels,
             onToggleFavorite = { viewModel.toggleFavoriteTeam(it) },
+            onToggleFavoriteChannel = { viewModel.toggleFavoriteChannel(it) },
             onLoadLineups = { viewModel.loadLineups(state.selectedMatch!!) },
             onPlayChannel = { ch, list, idx -> PlayerActivity.launch(context, ch.streamUrl, ch.name, list, idx) },
             onBack = { viewModel.closeMatch() }
@@ -315,6 +317,8 @@ fun SoccerTvApp(viewModel: MainViewModel) {
                 )
                 AppTab.CHANNELS -> AllChannelsScreen(
                     channels = state.channels,
+                    favoriteChannels = state.favoriteChannels,
+                    onToggleFavoriteChannel = { viewModel.toggleFavoriteChannel(it) },
                     onPlayChannel = { ch, list, idx -> PlayerActivity.launch(context, ch.streamUrl, ch.name, list, idx) }
                 )
                 AppTab.SOURCES -> SourcesScreen(
@@ -1491,12 +1495,15 @@ fun MatchDetailScreen(
     isLoadingLineups: Boolean,
     allChannels: List<Channel>,
     favoriteTeams: Set<String>,
+    favoriteChannels: Set<String>,
     onToggleFavorite: (String) -> Unit,
+    onToggleFavoriteChannel: (String) -> Unit,
     onLoadLineups: () -> Unit,
     onPlayChannel: (Channel, List<Channel>, Int) -> Unit,
     onBack: () -> Unit
 ) {
     var showSearch by remember { mutableStateOf(false) }
+    var showFavoritesOnly by remember { mutableStateOf(false) }
     var showLineups by remember { mutableStateOf(false) }
     var manualQuery by remember { mutableStateOf("") }
     val localTime = remember(match.startTimeMs) {
@@ -1566,12 +1573,27 @@ fun MatchDetailScreen(
                     }
                 )
             }
+            if (favoriteChannels.isNotEmpty()) {
+                FilterChipButton(
+                    label = "★ My Channels (${favoriteChannels.size})",
+                    selected = showFavoritesOnly,
+                    onClick = {
+                        showLineups = false
+                        showFavoritesOnly = !showFavoritesOnly
+                        if (showFavoritesOnly) {
+                            showSearch = false
+                            manualQuery = ""
+                        }
+                    }
+                )
+            }
             FilterChipButton(
                 label = if (showSearch) "Hide Search" else "Search All (${allChannels.size})",
                 selected = showSearch,
                 icon = Icons.Default.Search,
                 onClick = {
                     showLineups = false
+                    showFavoritesOnly = false
                     showSearch = !showSearch
                     if (!showSearch) manualQuery = ""
                 }
@@ -1596,24 +1618,39 @@ fun MatchDetailScreen(
             Spacer(Modifier.height(14.dp))
         }
 
-        val displayList: List<MatchedChannel> = remember(manualQuery, matchedChannels) {
-            if (manualQuery.length < 2) {
-                matchedChannels
-            } else {
-                val q = manualQuery.lowercase().trim()
-                val out = ArrayList<MatchedChannel>(80)
-                for (i in allChannels.indices) {
-                    val ch = allChannels[i]
-                    if (ch.name.contains(q, ignoreCase = true) || ch.groupTitle.contains(q, ignoreCase = true)) {
-                        out.add(MatchedChannel(ch, "Search match", 100))
-                        if (out.size >= 80) break
-                    }
+        val displayList: List<MatchedChannel> = remember(manualQuery, matchedChannels, showFavoritesOnly, favoriteChannels, allChannels) {
+            when {
+                showFavoritesOnly -> {
+                    allChannels.asSequence()
+                        .filter { it.id in favoriteChannels }
+                        .map { MatchedChannel(it, "★ Favorite Channel", 250) }
+                        .toList()
                 }
-                out
+                manualQuery.length < 2 -> matchedChannels
+                else -> {
+                    val q = manualQuery.lowercase().trim()
+                    val out = ArrayList<MatchedChannel>(80)
+                    for (i in allChannels.indices) {
+                        val ch = allChannels[i]
+                        if (ch.name.contains(q, ignoreCase = true) || ch.groupTitle.contains(q, ignoreCase = true)) {
+                            val isFav = ch.id in favoriteChannels
+                            out.add(
+                                MatchedChannel(
+                                    ch,
+                                    if (isFav) "★ Favorite • Search match" else "Search match",
+                                    if (isFav) 200 else 100
+                                )
+                            )
+                            if (out.size >= 80) break
+                        }
+                    }
+                    out.sortByDescending { it.score }
+                    out
+                }
             }
         }
 
-        if (isMatchingChannels && manualQuery.isBlank()) {
+        if (isMatchingChannels && manualQuery.isBlank() && !showFavoritesOnly) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator(color = AccentGreen)
@@ -1639,7 +1676,11 @@ fun MatchDetailScreen(
             }
         } else {
             Text(
-                text = if (manualQuery.isBlank()) "Matched Channels (${displayList.size})" else "Search Results (${displayList.size})",
+                text = when {
+                    showFavoritesOnly -> "★ Favorite Channels (${displayList.size})"
+                    manualQuery.isBlank() -> "Matched Channels (${displayList.size})"
+                    else -> "Search Results (${displayList.size})"
+                },
                 color = AccentGreen,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold
@@ -1652,6 +1693,8 @@ fun MatchDetailScreen(
                     ChannelRowCard(
                         channel = item.channel,
                         subtitle = "${item.matchReason} • ${item.channel.groupTitle.ifBlank { "Live TV" }}",
+                        isFavorite = item.channel.id in favoriteChannels,
+                        onToggleFavorite = { onToggleFavoriteChannel(item.channel.id) },
                         onClick = { onPlayChannel(item.channel, channelList, idx) }
                     )
                 }
@@ -1664,63 +1707,122 @@ fun MatchDetailScreen(
 fun ChannelRowCard(
     channel: Channel,
     subtitle: String,
+    isFavorite: Boolean = false,
+    onToggleFavorite: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .onFocusChanged { focused = it.isFocused }
-            .clickable { onClick() }
-            .focusable(),
-        shape = RoundedCornerShape(10.dp),
-        colors = CardDefaults.cardColors(containerColor = if (focused) CardFocused else CardDark),
-        border = BorderStroke(
-            width = if (focused) 2.dp else 1.dp,
-            color = if (focused) FocusCyan else Color(0xFF243044)
-        )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Row(
+        Card(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                if (channel.logoUrl.isNotBlank()) {
-                    AsyncImage(
-                        model = channel.logoUrl,
-                        contentDescription = channel.name,
-                        modifier = Modifier.size(34.dp),
-                        contentScale = ContentScale.Fit
-                    )
-                    Spacer(Modifier.width(12.dp))
+                .weight(1f)
+                .onFocusChanged { focused = it.isFocused }
+                .clickable { onClick() }
+                .focusable(),
+            shape = RoundedCornerShape(10.dp),
+            colors = CardDefaults.cardColors(containerColor = if (focused) CardFocused else CardDark),
+            border = BorderStroke(
+                width = if (focused) 2.dp else 1.dp,
+                color = when {
+                    focused -> FocusCyan
+                    isFavorite -> GoldStar.copy(alpha = 0.5f)
+                    else -> Color(0xFF243044)
                 }
-                Column {
-                    Text(
-                        text = channel.name,
-                        color = Color.White,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = subtitle,
-                        color = MutedText,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+            )
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    if (channel.logoUrl.isNotBlank()) {
+                        AsyncImage(
+                            model = channel.logoUrl,
+                            contentDescription = channel.name,
+                            modifier = Modifier.size(34.dp),
+                            contentScale = ContentScale.Fit
+                        )
+                        Spacer(Modifier.width(12.dp))
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = channel.name,
+                                color = Color.White,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (isFavorite) {
+                                Spacer(Modifier.width(6.dp))
+                                Icon(
+                                    imageVector = Icons.Default.Star,
+                                    contentDescription = "Favorite",
+                                    tint = GoldStar,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = subtitle,
+                            color = MutedText,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Icon(
+                    imageVector = Icons.Default.PlayArrow,
+                    contentDescription = "Play",
+                    tint = AccentGreen,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+        }
+
+        if (onToggleFavorite != null) {
+            var starFocused by remember { mutableStateOf(false) }
+            Surface(
+                modifier = Modifier
+                    .size(54.dp)
+                    .onFocusChanged { starFocused = it.isFocused }
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { onToggleFavorite() }
+                    .focusable(),
+                shape = RoundedCornerShape(10.dp),
+                color = when {
+                    starFocused -> CardFocused
+                    isFavorite -> GoldStar.copy(alpha = 0.16f)
+                    else -> CardDark
+                },
+                border = BorderStroke(
+                    width = if (starFocused) 2.dp else 1.dp,
+                    color = when {
+                        starFocused -> FocusCyan
+                        isFavorite -> GoldStar
+                        else -> Color(0xFF243044)
+                    }
+                )
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = if (isFavorite) Icons.Default.Star else Icons.Outlined.StarBorder,
+                        contentDescription = if (isFavorite) "Remove Favorite" else "Add Favorite",
+                        tint = if (isFavorite) GoldStar else if (starFocused) Color.White else MutedText,
+                        modifier = Modifier.size(24.dp)
                     )
                 }
             }
-            Icon(
-                imageVector = Icons.Default.PlayArrow,
-                contentDescription = "Play",
-                tint = AccentGreen,
-                modifier = Modifier.size(28.dp)
-            )
         }
     }
 }
@@ -1911,18 +2013,54 @@ fun FavoritesScreen(
 @Composable
 fun AllChannelsScreen(
     channels: List<Channel>,
+    favoriteChannels: Set<String>,
+    onToggleFavoriteChannel: (String) -> Unit,
     onPlayChannel: (Channel, List<Channel>, Int) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
-    val filtered = remember(query, channels) {
-        if (query.isBlank()) channels.take(120)
-        else channels.filter {
-            it.name.contains(query, ignoreCase = true) ||
-                it.groupTitle.contains(query, ignoreCase = true)
-        }.take(120)
+    var showFavoritesOnly by remember { mutableStateOf(favoriteChannels.isNotEmpty()) }
+    val favCount = remember(channels, favoriteChannels) {
+        channels.count { it.id in favoriteChannels }
+    }
+    val filtered = remember(query, channels, favoriteChannels, showFavoritesOnly) {
+        if (query.isNotBlank()) {
+            val q = query.trim()
+            val hits = channels.filter {
+                it.name.contains(q, ignoreCase = true) ||
+                    it.groupTitle.contains(q, ignoreCase = true)
+            }
+            // Surface favorited channels first in search results
+            val favHits = hits.filter { it.id in favoriteChannels }
+            val otherHits = hits.filter { it.id !in favoriteChannels }
+            (favHits + otherHits).take(120)
+        } else if (showFavoritesOnly) {
+            channels.filter { it.id in favoriteChannels }
+        } else {
+            channels.take(120)
+        }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            FilterChipButton(
+                label = "★ Favorites ($favCount)",
+                selected = showFavoritesOnly && query.isBlank(),
+                onClick = {
+                    showFavoritesOnly = true
+                    query = ""
+                }
+            )
+            FilterChipButton(
+                label = "All Channels (${channels.size})",
+                selected = !showFavoritesOnly || query.isNotBlank(),
+                onClick = { showFavoritesOnly = false }
+            )
+        }
+        Spacer(Modifier.height(10.dp))
         TvTextField(
             value = query,
             onValueChange = { query = it },
@@ -1933,7 +2071,25 @@ fun AllChannelsScreen(
         Spacer(Modifier.height(12.dp))
         if (channels.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("No channels loaded. Add an Xtream login or M3U link in 'Xtream / M3U'.", color = MutedText)
+                Text("No channels loaded. Add an Xtream login or M3U link in Settings.", color = MutedText)
+            }
+        } else if (showFavoritesOnly && query.isBlank() && filtered.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("No favorite channels yet.", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Search above or browse All Channels, then press RIGHT → OK on the ★ button to save your go-to channels.",
+                        color = MutedText,
+                        fontSize = 14.sp
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    FilterChipButton(
+                        label = "Browse All Channels",
+                        selected = true,
+                        onClick = { showFavoritesOnly = false }
+                    )
+                }
             }
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1942,6 +2098,8 @@ fun AllChannelsScreen(
                     ChannelRowCard(
                         channel = ch,
                         subtitle = ch.groupTitle.ifBlank { "Live TV" },
+                        isFavorite = ch.id in favoriteChannels,
+                        onToggleFavorite = { onToggleFavoriteChannel(ch.id) },
                         onClick = { onPlayChannel(ch, filtered, idx) }
                     )
                 }
