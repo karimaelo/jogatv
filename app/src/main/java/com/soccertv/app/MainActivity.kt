@@ -757,13 +757,15 @@ fun MatchesScreen(
                 }
             }
         } else {
-            val topGames = remember(filtered, state.favoriteTeams) {
+            val topGames = remember(filtered, state.favoriteTeams, state.favoriteLeagues) {
                 filtered.filter {
-                    it.homeTeam in state.favoriteTeams ||
+                    val isFavTeam = it.homeTeam in state.favoriteTeams ||
                         it.awayTeam in state.favoriteTeams ||
                         it.homeKey in state.favoriteTeams ||
-                        it.awayKey in state.favoriteTeams ||
-                        it.statusState == "in"
+                        it.awayKey in state.favoriteTeams
+                    val isLiveInFavLeague = it.statusState == "in" &&
+                        (state.favoriteLeagues.isNotEmpty() && it.leagueName in state.favoriteLeagues)
+                    isFavTeam || isLiveInFavLeague
                 }.take(12)
             }
             val groupedByLeague = remember(filtered, state.favoriteLeagues) {
