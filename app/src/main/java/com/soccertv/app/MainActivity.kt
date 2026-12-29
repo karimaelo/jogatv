@@ -580,16 +580,16 @@ fun MatchesScreen(
         // Single Compact Top Bar: Date Dropdown + LIVE + League Dropdown + Source + Refresh
         var showDateMenu by remember { mutableStateOf(false) }
         var showLeagueMenu by remember { mutableStateOf(false) }
-        val availableLeagues = remember(state.matches) {
+        val availableLeagues = remember(state.matches, state.favoriteLeagues) {
             state.matches.groupBy { it.leagueName }.map { (name, list) ->
                 Triple(name, list.firstOrNull { it.leagueLogo.isNotBlank() }?.leagueLogo ?: "", list.size)
-            }
+            }.sortedWith(compareByDescending<Triple<String, String, Int>> { it.first in state.favoriteLeagues }.thenBy { it.first })
         }
         val currentLeagueLabel = remember(state.selectedLeagueFilter, state.matches.size) {
             when (state.selectedLeagueFilter) {
                 "MY_LEAGUES" -> "★ My Leagues"
                 "ALL" -> "All (${state.matches.size})"
-                "FAV" -> "★ Favorite Teams"
+                "FAV" -> "★ My Teams"
                 else -> state.selectedLeagueFilter
             }
         }
@@ -719,6 +719,19 @@ fun MatchesScreen(
                             .height(340.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        item {
+                            LeagueMenuOptionRow(
+                                label = "All Leagues",
+                                logoUrl = "",
+                                count = state.matches.size,
+                                selected = state.selectedLeagueFilter == "ALL",
+                                modifier = Modifier.focusRequester(leagueFocusRequester),
+                                onClick = {
+                                    onSelectLeague("ALL")
+                                    showLeagueMenu = false
+                                }
+                            )
+                        }
                         if (state.favoriteLeagues.isNotEmpty()) {
                             item {
                                 LeagueMenuOptionRow(
@@ -726,7 +739,6 @@ fun MatchesScreen(
                                     logoUrl = "",
                                     count = null,
                                     selected = state.selectedLeagueFilter == "MY_LEAGUES",
-                                    modifier = Modifier.focusRequester(leagueFocusRequester),
                                     onClick = {
                                         onSelectLeague("MY_LEAGUES")
                                         showLeagueMenu = false
@@ -734,23 +746,10 @@ fun MatchesScreen(
                                 )
                             }
                         }
-                        item {
-                            LeagueMenuOptionRow(
-                                label = "All Leagues",
-                                logoUrl = "",
-                                count = state.matches.size,
-                                selected = state.selectedLeagueFilter == "ALL",
-                                modifier = if (state.favoriteLeagues.isEmpty()) Modifier.focusRequester(leagueFocusRequester) else Modifier,
-                                onClick = {
-                                    onSelectLeague("ALL")
-                                    showLeagueMenu = false
-                                }
-                            )
-                        }
                         if (state.favoriteTeams.isNotEmpty()) {
                             item {
                                 LeagueMenuOptionRow(
-                                    label = "★ Favorite Teams Only",
+                                    label = "★ My Teams",
                                     logoUrl = "",
                                     count = null,
                                     selected = state.selectedLeagueFilter == "FAV",
