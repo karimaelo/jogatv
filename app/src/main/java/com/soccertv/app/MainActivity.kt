@@ -577,7 +577,22 @@ fun MatchesScreen(
             }
         }
 
-        // Date Stepper (< Today >) + Source + Refresh
+        // Single Compact Top Bar: Date Stepper + LIVE + League Dropdown + Source + Refresh
+        var showLeagueMenu by remember { mutableStateOf(false) }
+        val availableLeagues = remember(state.matches) {
+            state.matches.groupBy { it.leagueName }.map { (name, list) ->
+                Triple(name, list.firstOrNull { it.leagueLogo.isNotBlank() }?.leagueLogo ?: "", list.size)
+            }
+        }
+        val currentLeagueLabel = remember(state.selectedLeagueFilter, state.matches.size) {
+            when (state.selectedLeagueFilter) {
+                "MY_LEAGUES" -> "★ My Leagues"
+                "ALL" -> "All (${state.matches.size})"
+                "FAV" -> "★ Favorite Teams"
+                else -> state.selectedLeagueFilter
+            }
+        }
+
         val dateLabel = remember(state.selectedDate, today) {
             when (state.selectedDate) {
                 today -> "Today"
@@ -611,18 +626,23 @@ fun MatchesScreen(
                     active = state.liveOnly,
                     onClick = onToggleLiveOnly
                 )
+                FilterChipButton(
+                    label = "$currentLeagueLabel ▾",
+                    selected = state.selectedLeagueFilter != "ALL",
+                    onClick = { showLeagueMenu = true }
+                )
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (state.lastRefreshedTime.isNotBlank()) {
                     Text(
-                        text = "Auto 1m • ${state.lastRefreshedTime}",
+                        text = state.lastRefreshedTime,
                         color = MutedText,
-                        fontSize = 12.sp
+                        fontSize = 11.sp
                     )
                 }
                 FilterChipButton(
-                    label = if (state.scheduleSource == ScheduleSource.KOOORA) "Source: Kooora (AR)" else "Source: ESPN (EN)",
+                    label = if (state.scheduleSource == ScheduleSource.KOOORA) "Kooora (AR)" else "ESPN (EN)",
                     selected = state.scheduleSource == ScheduleSource.KOOORA,
                     onClick = onToggleSource
                 )
@@ -635,48 +655,83 @@ fun MatchesScreen(
             }
         }
 
-        Spacer(Modifier.height(10.dp))
-
-        // League Filter
-        val availableLeagues = remember(state.matches) {
-            state.matches.map { it.leagueName }.distinct()
-        }
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (state.favoriteLeagues.isNotEmpty()) {
-                item {
-                    FilterChipButton(
-                        label = "★ My Leagues",
-                        selected = state.selectedLeagueFilter == "MY_LEAGUES",
-                        onClick = { onSelectLeague("MY_LEAGUES") }
-                    )
+        if (showLeagueMenu) {
+            AlertDialog(
+                onDismissRequest = { showLeagueMenu = false },
+                containerColor = CardDark,
+                title = {
+                    Text("Filter by League", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                },
+                text = {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(340.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (state.favoriteLeagues.isNotEmpty()) {
+                            item {
+                                LeagueMenuOptionRow(
+                                    label = "★ My Leagues",
+                                    logoUrl = "",
+                                    count = null,
+                                    selected = state.selectedLeagueFilter == "MY_LEAGUES",
+                                    onClick = {
+                                        onSelectLeague("MY_LEAGUES")
+                                        showLeagueMenu = false
+                                    }
+                                )
+                            }
+                        }
+                        item {
+                            LeagueMenuOptionRow(
+                                label = "All Leagues",
+                                logoUrl = "",
+                                count = state.matches.size,
+                                selected = state.selectedLeagueFilter == "ALL",
+                                onClick = {
+                                    onSelectLeague("ALL")
+                                    showLeagueMenu = false
+                                }
+                            )
+                        }
+                        if (state.favoriteTeams.isNotEmpty()) {
+                            item {
+                                LeagueMenuOptionRow(
+                                    label = "★ Favorite Teams Only",
+                                    logoUrl = "",
+                                    count = null,
+                                    selected = state.selectedLeagueFilter == "FAV",
+                                    onClick = {
+                                        onSelectLeague("FAV")
+                                        showLeagueMenu = false
+                                    }
+                                )
+                            }
+                        }
+                        items(availableLeagues) { (name, logo, count) ->
+                            LeagueMenuOptionRow(
+                                label = if (name in state.favoriteLeagues) "$name ★" else name,
+                                logoUrl = logo,
+                                count = count,
+                                selected = state.selectedLeagueFilter == name,
+                                onClick = {
+                                    onSelectLeague(name)
+                                    showLeagueMenu = false
+                                }
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showLeagueMenu = false }) {
+                        Text("Close", color = MutedText)
+                    }
                 }
-            }
-            item {
-                FilterChipButton(
-                    label = "All (${state.matches.size})",
-                    selected = state.selectedLeagueFilter == "ALL",
-                    onClick = { onSelectLeague("ALL") }
-                )
-            }
-            if (state.favoriteTeams.isNotEmpty()) {
-                item {
-                    FilterChipButton(
-                        label = "★ Favorites",
-                        selected = state.selectedLeagueFilter == "FAV",
-                        onClick = { onSelectLeague("FAV") }
-                    )
-                }
-            }
-            items(availableLeagues) { name ->
-                FilterChipButton(
-                    label = name,
-                    selected = state.selectedLeagueFilter == name,
-                    onClick = { onSelectLeague(name) }
-                )
-            }
+            )
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
 
         val filtered = remember(state.matches, state.selectedLeagueFilter, state.favoriteTeams, state.favoriteLeagues, state.liveOnly) {
             val baseList = if (state.liveOnly) {
@@ -757,15 +812,12 @@ fun MatchesScreen(
                 }
             }
         } else {
-            val topGames = remember(filtered, state.favoriteTeams, state.favoriteLeagues) {
+            val topGames = remember(filtered, state.favoriteTeams) {
                 filtered.filter {
-                    val isFavTeam = it.homeTeam in state.favoriteTeams ||
+                    it.homeTeam in state.favoriteTeams ||
                         it.awayTeam in state.favoriteTeams ||
                         it.homeKey in state.favoriteTeams ||
                         it.awayKey in state.favoriteTeams
-                    val isLiveInFavLeague = it.statusState == "in" &&
-                        (state.favoriteLeagues.isNotEmpty() && it.leagueName in state.favoriteLeagues)
-                    isFavTeam || isLiveInFavLeague
                 }.take(12)
             }
             val groupedByLeague = remember(filtered, state.favoriteLeagues) {
@@ -909,6 +961,80 @@ fun MatchesScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+fun LeagueMenuOptionRow(
+    label: String,
+    logoUrl: String,
+    count: Int?,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onFocusChanged { focused = it.isFocused }
+            .clip(RoundedCornerShape(10.dp))
+            .clickable { onClick() }
+            .focusable(),
+        shape = RoundedCornerShape(10.dp),
+        color = when {
+            focused -> CardFocused
+            selected -> AccentGreen.copy(alpha = 0.20f)
+            else -> BgDark
+        },
+        border = BorderStroke(
+            width = if (focused) 2.dp else 1.dp,
+            color = when {
+                focused -> FocusCyan
+                selected -> AccentGreen
+                else -> Color(0xFF243044)
+            }
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                if (logoUrl.isNotBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(Color.White)
+                            .padding(2.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AsyncImage(
+                            model = logoUrl,
+                            contentDescription = label,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Fit
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                }
+                Text(
+                    text = label,
+                    color = if (selected) AccentGreen else Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (count != null) {
+                Spacer(Modifier.width(8.dp))
+                Text(text = "$count", color = MutedText, fontSize = 12.sp)
             }
         }
     }
