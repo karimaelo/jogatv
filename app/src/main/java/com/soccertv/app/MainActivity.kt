@@ -583,7 +583,9 @@ fun MatchesScreen(
                 items(filtered, key = { it.id }) { match ->
                     MatchCard(
                         match = match,
-                        isFavorite = match.homeTeam in state.favoriteTeams || match.awayTeam in state.favoriteTeams,
+                        isHomeFav = match.homeTeam in state.favoriteTeams,
+                        isAwayFav = match.awayTeam in state.favoriteTeams,
+                        isLeagueFav = match.leagueName in state.favoriteLeagues,
                         onClick = { onMatchClick(match) }
                     )
                 }
@@ -642,9 +644,12 @@ fun FilterChipButton(
 @Composable
 fun MatchCard(
     match: SoccerMatch,
-    isFavorite: Boolean,
+    isHomeFav: Boolean,
+    isAwayFav: Boolean,
+    isLeagueFav: Boolean = false,
     onClick: () -> Unit
 ) {
+    val isFavorite = isHomeFav || isAwayFav
     var focused by remember { mutableStateOf(false) }
     val localTime = remember(match.startTimeMs) {
         if (match.startTimeMs == 0L) "" else {
@@ -681,7 +686,7 @@ fun MatchCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    if (isFavorite) {
+                    if (isLeagueFav) {
                         Icon(Icons.Default.Star, null, tint = GoldStar, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                     }
@@ -730,14 +735,16 @@ fun MatchCard(
             TeamScoreRow(
                 name = match.homeTeam,
                 logo = match.homeLogo,
-                score = if (match.statusState != "pre") match.homeScore else ""
+                score = if (match.statusState != "pre") match.homeScore else "",
+                isFav = isHomeFav
             )
             Spacer(Modifier.height(8.dp))
             // Away Team
             TeamScoreRow(
                 name = match.awayTeam,
                 logo = match.awayLogo,
-                score = if (match.statusState != "pre") match.awayScore else ""
+                score = if (match.statusState != "pre") match.awayScore else "",
+                isFav = isAwayFav
             )
 
             Spacer(Modifier.height(12.dp))
@@ -778,7 +785,7 @@ fun MatchCard(
 }
 
 @Composable
-fun TeamScoreRow(name: String, logo: String, score: String) {
+fun TeamScoreRow(name: String, logo: String, score: String, isFav: Boolean = false) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -806,8 +813,13 @@ fun TeamScoreRow(name: String, logo: String, score: String) {
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
             )
+            if (isFav) {
+                Spacer(Modifier.width(6.dp))
+                Icon(Icons.Default.Star, null, tint = GoldStar, modifier = Modifier.size(16.dp))
+            }
         }
         if (score.isNotBlank()) {
             Text(
@@ -1164,7 +1176,8 @@ fun FavoritesScreen(
                     items(favMatches, key = { it.id }) { match ->
                         MatchCard(
                             match = match,
-                            isFavorite = true,
+                            isHomeFav = match.homeTeam in favoriteTeams,
+                            isAwayFav = match.awayTeam in favoriteTeams,
                             onClick = { onMatchClick(match) }
                         )
                     }
