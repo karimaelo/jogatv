@@ -5,7 +5,7 @@ Android TV / Fire TV soccer match guide and IPTV player supporting **Xtream Code
 ## Install on Fire TV / Android TV
 1. Enable **Install unknown apps** for **Downloader** in your TV's Developer Options.
 2. Open the **Downloader** app (by AFTVnews).
-3. Enter Downloader code **`2077394`** (or download `JogaTV.apk` from [Releases](https://github.com/karimaelo/jogatv/releases)) and click **Go**.
+3. Enter Downloader code **`7463729`** (always downloads the latest `JogaTV.apk` from [Releases](https://github.com/karimaelo/jogatv/releases)) and click **Go**.
 
 ## Features
 - **Daily Soccer Schedule:** Pulls live scores, kickoff times (in your TV's local timezone), and TV broadcasters from ESPN and Kooora.
