@@ -502,7 +502,7 @@ fun MatchesScreen(
 
         // League Filter
         val availableLeagues = remember(state.matches) {
-            state.matches.map { it.leagueCode to it.leagueName }.distinctBy { it.first }
+            state.matches.map { it.leagueName }.distinct()
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (state.favoriteLeagues.isNotEmpty()) {
@@ -530,11 +530,11 @@ fun MatchesScreen(
                     )
                 }
             }
-            items(availableLeagues) { (code, name) ->
+            items(availableLeagues) { name ->
                 FilterChipButton(
                     label = name,
-                    selected = state.selectedLeagueFilter == code,
-                    onClick = { onSelectLeague(code) }
+                    selected = state.selectedLeagueFilter == name,
+                    onClick = { onSelectLeague(name) }
                 )
             }
         }
@@ -552,7 +552,7 @@ fun MatchesScreen(
                 "FAV" -> state.matches.filter {
                     it.homeTeam in state.favoriteTeams || it.awayTeam in state.favoriteTeams
                 }
-                else -> state.matches.filter { it.leagueCode == state.selectedLeagueFilter }
+                else -> state.matches.filter { it.leagueName == state.selectedLeagueFilter }
             }
             // Bubble favorite-team matches to top when viewing All
             list.sortedByDescending {

@@ -115,6 +115,10 @@ class SoccerScheduleRepository {
 
     private fun mapKoooraLeagueName(arabicName: String): String {
         val rules = listOf(
+            "الإنجليزي الدرجة الأولى" to "English League Championship",
+            "التشامبيونشيب" to "English League Championship",
+            "الإنجليزي الدرجة الثانية" to "English League One",
+            "الإنجليزي الدرجة الثالثة" to "English League Two",
             "الإنجليزي الممتاز" to "English Premier League",
             "أبطال أوروبا" to "UEFA Champions League",
             "الدوري الأوروبي" to "UEFA Europa League",
@@ -123,15 +127,16 @@ class SoccerScheduleRepository {
             "الإيطالي" to "Italian Serie A",
             "الألماني" to "German Bundesliga",
             "الفرنسي" to "French Ligue 1",
+            "البرتغالي الدرجة الثانية" to "Portuguese Liga 2",
             "البرتغالي" to "Portuguese Liga",
             "الهولندي" to "Dutch Eredivisie",
             "السعودي" to "Saudi Pro League",
             "روشن" to "Saudi Pro League",
+            "المصري الممتاز" to "Egyptian Premier League",
             "كأس الاتحاد الإنجليزي" to "English FA Cup",
             "كأس الرابطة الإنجليزية" to "English Carabao Cup",
             "الأمريكي" to "MLS",
             "المكسيكي" to "Mexican Liga BBVA MX",
-            "التشامبيونشيب" to "English League Championship",
             "الاسكتلندي" to "Scottish Premiership"
         )
         for ((needle, english) in rules) {
