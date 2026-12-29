@@ -2575,8 +2575,8 @@ fun JogaTvLogo(
 
         // 2. Crisp Vector Soccer Ball (outer ring + pentagon + geodesic rim forks)
         val ballRadius = s * 0.34f
-        val pentRadius = s * 0.185f
-        val forkRadius = s * 0.272f
+        val pentRadius = s * 0.192f
+        val forkRadius = s * 0.275f
 
         rotate(degrees = ballRotation, pivot = Offset(cx, cy)) {
             val pentPath = Path()
@@ -2646,19 +2646,19 @@ fun JogaTvLogo(
         // 3. Bold Rounded Play Triangle inside the Soccer Ball
         if (playAlpha > 0.01f && playScale > 0.01f) {
             val offsetX = playOffsetXFraction * s
+            val pcy = cy + s * 0.012f
             translate(left = offsetX, top = 0f) {
-                scale(scale = playScale, pivot = Offset(cx, cy)) {
+                scale(scale = playScale, pivot = Offset(cx, pcy)) {
                     val triPath = Path().apply {
-                        // Slightly offset right (+0.025*s) for optical centering
-                        moveTo(cx - s * 0.072f, cy - s * 0.105f)
-                        lineTo(cx + s * 0.118f, cy)
-                        lineTo(cx - s * 0.072f, cy + s * 0.105f)
+                        moveTo(cx - s * 0.052f, pcy - s * 0.078f)
+                        lineTo(cx + s * 0.088f, pcy)
+                        lineTo(cx - s * 0.052f, pcy + s * 0.078f)
                         close()
                     }
-                    val cornerEffect = PathEffect.cornerPathEffect(s * 0.032f)
+                    val cornerEffect = PathEffect.cornerPathEffect(s * 0.026f)
 
                     // Subtle shadow behind play triangle
-                    translate(left = 0f, top = s * 0.014f) {
+                    translate(left = 0f, top = s * 0.012f) {
                         drawPath(
                             path = triPath,
                             color = Color.Black.copy(alpha = 0.28f * playAlpha),
@@ -2671,7 +2671,7 @@ fun JogaTvLogo(
                         path = triPath,
                         color = Color.White.copy(alpha = playAlpha),
                         style = Stroke(
-                            width = s * 0.026f,
+                            width = s * 0.024f,
                             join = StrokeJoin.Round,
                             pathEffect = cornerEffect
                         )

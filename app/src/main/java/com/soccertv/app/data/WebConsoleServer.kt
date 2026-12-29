@@ -222,7 +222,18 @@ class WebConsoleServer(
             </head>
             <body>
             <div class="wrap">
-              <h1>⚽ JogaTV Web Console</h1>
+              <h1 style="display:flex;align-items:center;gap:12px;">
+                <svg width="36" height="36" viewBox="0 0 108 108" xmlns="http://www.w3.org/2000/svg">
+                  <defs><linearGradient id="jg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#34D399"/><stop offset="52%" stop-color="#22C55E"/><stop offset="100%" stop-color="#15803D"/></linearGradient></defs>
+                  <rect width="108" height="108" rx="26" fill="url(#jg)"/>
+                  <path d="M54,34 L73,47.8 L65.7,70 L42.3,70 L35,47.8 Z" fill="#0A381F" fill-opacity="0.44"/>
+                  <circle cx="54" cy="54" r="35" fill="none" stroke="#fff" stroke-width="4.6"/>
+                  <path d="M54,34 L73,47.8 L65.7,70 L42.3,70 L35,47.8 Z" fill="none" stroke="#fff" stroke-width="3.2" stroke-linejoin="round"/>
+                  <path d="M54,34 L54,25 M43,20 L54,25 L65,20 M73,47.8 L81,45 M82,34 L81,45 L89,54 M65.7,70 L70,76 M81,74 L70,76 L64,86 M42.3,70 L38,76 M44,86 L38,76 L27,74 M35,47.8 L27,45 M19,54 L27,45 L26,34" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M48.5,46.8 L63.5,55.2 L48.5,63.6 Z" fill="#fff" stroke="#fff" stroke-width="3" stroke-linejoin="round"/>
+                </svg>
+                <span><span style="color:#fff;">Joga</span>TV Web Console</span>
+              </h1>
               <div class="sub">Manage playlists, favorite teams, and favorite leagues on your TV.</div>
             """.trimIndent()
         )
