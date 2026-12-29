@@ -87,6 +87,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import com.soccertv.app.data.Channel
 import com.soccertv.app.data.ChannelMatcher
@@ -254,12 +255,81 @@ fun SoccerTvApp(viewModel: MainViewModel) {
     var navExpanded by remember { mutableStateOf(false) }
     val railWidth by animateDpAsState(targetValue = if (navExpanded) 230.dp else 76.dp, label = "railWidth")
 
-    Row(modifier = Modifier.fillMaxSize()) {
-        // Left Side Navigation Panel (expands on D-pad focus)
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Main Content Area (fixed 76dp left inset so expanding the drawer never squishes content)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 76.dp)
+                .padding(horizontal = 24.dp, vertical = 20.dp)
+        ) {
+            state.statusMessage?.let { msg ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(FocusCyan.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Text(text = msg, color = FocusCyan, fontSize = 14.sp)
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+
+            when (state.selectedTab) {
+                AppTab.MATCHES -> MatchesScreen(
+                    state = state,
+                    onSelectDate = { viewModel.selectDate(it) },
+                    onSelectLeague = { viewModel.selectLeagueFilter(it) },
+                    onToggleSource = { viewModel.toggleScheduleSource() },
+                    onRefresh = { viewModel.loadMatches() },
+                    onMatchClick = { viewModel.openMatch(it) },
+                    onGoToSources = { viewModel.selectTab(AppTab.SOURCES) }
+                )
+                AppTab.FAVORITES -> FavoritesScreen(
+                    favoriteTeams = state.favoriteTeams,
+                    favoriteLeagues = state.favoriteLeagues,
+                    matches = state.matches,
+                    allTeams = state.allTeams,
+                    onToggleFavorite = { viewModel.toggleFavoriteTeam(it) },
+                    onMatchClick = { viewModel.openMatch(it) }
+                )
+                AppTab.CHANNELS -> AllChannelsScreen(
+                    channels = state.channels,
+                    onPlayChannel = { ch, list, idx -> PlayerActivity.launch(context, ch.streamUrl, ch.name, list, idx) }
+                )
+                AppTab.SOURCES -> SourcesScreen(
+                    sources = state.sources,
+                    matches = state.matches,
+                    favoriteLeagues = state.favoriteLeagues,
+                    webConsoleUrl = state.webConsoleUrl,
+                    currentVersion = state.currentVersion,
+                    isSyncing = state.isSyncingSource,
+                    onAddXtream = { n, u, user, pass -> viewModel.addXtreamSource(n, u, user, pass) },
+                    onAddM3u = { n, url -> viewModel.addM3uSource(n, url) },
+                    onRefreshSource = { viewModel.refreshSource(it) },
+                    onRemoveSource = { viewModel.removeSource(it) },
+                    onToggleFavoriteLeague = { viewModel.toggleFavoriteLeague(it) },
+                    onCheckUpdates = { viewModel.checkForUpdates(silent = false) }
+                )
+            }
+        }
+
+        // Dimmed backdrop when side panel is expanded (StreamFC overlay effect)
+        if (navExpanded) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(1f)
+                    .background(Color.Black.copy(alpha = 0.55f))
+            )
+        }
+
+        // Left Side Navigation Panel (overlays cleanly on top when expanded)
         Column(
             modifier = Modifier
                 .width(railWidth)
                 .fillMaxHeight()
+                .zIndex(2f)
                 .background(Color(0xFF070B14))
                 .onFocusChanged { navExpanded = it.hasFocus }
                 .padding(horizontal = 12.dp, vertical = 22.dp),
@@ -343,63 +413,6 @@ fun SoccerTvApp(viewModel: MainViewModel) {
                     }
                 }
             }
-        }
-
-        // Main Content Area
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .padding(horizontal = 24.dp, vertical = 20.dp)
-        ) {
-            state.statusMessage?.let { msg ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(FocusCyan.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                ) {
-                    Text(text = msg, color = FocusCyan, fontSize = 14.sp)
-                }
-                Spacer(Modifier.height(12.dp))
-            }
-
-            when (state.selectedTab) {
-            AppTab.MATCHES -> MatchesScreen(
-                state = state,
-                onSelectDate = { viewModel.selectDate(it) },
-                onSelectLeague = { viewModel.selectLeagueFilter(it) },
-                onToggleSource = { viewModel.toggleScheduleSource() },
-                onRefresh = { viewModel.loadMatches() },
-                onMatchClick = { viewModel.openMatch(it) },
-                onGoToSources = { viewModel.selectTab(AppTab.SOURCES) }
-            )
-            AppTab.FAVORITES -> FavoritesScreen(
-                favoriteTeams = state.favoriteTeams,
-                matches = state.matches,
-                allTeams = state.allTeams,
-                onToggleFavorite = { viewModel.toggleFavoriteTeam(it) },
-                onMatchClick = { viewModel.openMatch(it) }
-            )
-            AppTab.CHANNELS -> AllChannelsScreen(
-                channels = state.channels,
-                onPlayChannel = { ch, list, idx -> PlayerActivity.launch(context, ch.streamUrl, ch.name, list, idx) }
-            )
-            AppTab.SOURCES -> SourcesScreen(
-                sources = state.sources,
-                matches = state.matches,
-                favoriteLeagues = state.favoriteLeagues,
-                webConsoleUrl = state.webConsoleUrl,
-                currentVersion = state.currentVersion,
-                isSyncing = state.isSyncingSource,
-                onAddXtream = { n, u, user, pass -> viewModel.addXtreamSource(n, u, user, pass) },
-                onAddM3u = { n, url -> viewModel.addM3uSource(n, url) },
-                onRefreshSource = { viewModel.refreshSource(it) },
-                onRemoveSource = { viewModel.removeSource(it) },
-                onToggleFavoriteLeague = { viewModel.toggleFavoriteLeague(it) },
-                onCheckUpdates = { viewModel.checkForUpdates(silent = false) }
-            )
-        }
         }
     }
 }
@@ -1182,11 +1195,13 @@ fun ChannelRowCard(
 @Composable
 fun FavoritesScreen(
     favoriteTeams: Set<String>,
+    favoriteLeagues: Set<String>,
     matches: List<SoccerMatch>,
     allTeams: List<String>,
     onToggleFavorite: (String) -> Unit,
     onMatchClick: (SoccerMatch) -> Unit
 ) {
+    var showTeamPicker by remember { mutableStateOf(false) }
     var teamSearch by remember { mutableStateOf("") }
     val allTeamsInSchedule = remember(matches, allTeams, favoriteTeams) {
         val fromMatches = matches.flatMap { listOf(it.homeTeam, it.awayTeam) }
@@ -1196,63 +1211,106 @@ fun FavoritesScreen(
         matches.filter { it.homeTeam in favoriteTeams || it.awayTeam in favoriteTeams }
     }
 
-    Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-        // Left column: Favorite teams + add team
-        Column(modifier = Modifier.weight(1f)) {
-            Text("Favorite Teams", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
-            Spacer(Modifier.height(8.dp))
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Header Row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Favorite Teams (${favoriteTeams.size})",
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White
+            )
+            FilterChipButton(
+                label = if (showTeamPicker) "Show Matches (${favMatches.size})" else "+ Add / Manage Teams",
+                selected = showTeamPicker,
+                icon = if (showTeamPicker) Icons.Default.SportsSoccer else Icons.Default.Add,
+                onClick = { showTeamPicker = !showTeamPicker }
+            )
+        }
 
-            if (favoriteTeams.isEmpty()) {
-                Text(
-                    "No favorite teams yet. Click any match or pick a team below.",
-                    color = MutedText,
-                    fontSize = 14.sp
-                )
-            } else {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(favoriteTeams.toList().sorted()) { team ->
-                        FilterChipButton(
-                            label = "★ $team  ✕",
-                            selected = true,
-                            onClick = { onToggleFavorite(team) }
-                        )
-                    }
+        Spacer(Modifier.height(10.dp))
+
+        // Full-width horizontal Favorite Team chips (nothing cut off!)
+        if (favoriteTeams.isEmpty()) {
+            Text(
+                "No favorite teams yet. Click '+ Add / Manage Teams' to star your favorite clubs.",
+                color = MutedText,
+                fontSize = 14.sp
+            )
+        } else {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(favoriteTeams.toList().sorted()) { team ->
+                    FilterChipButton(
+                        label = "★ $team  ✕",
+                        selected = true,
+                        onClick = { onToggleFavorite(team) }
+                    )
                 }
             }
+        }
 
-            Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(16.dp))
+
+        if (showTeamPicker) {
             TvTextField(
                 value = teamSearch,
                 onValueChange = { teamSearch = it },
-                label = "Find team from schedule to favorite",
-                placeholder = "Press OK to search teams",
+                label = "Search teams to favorite",
+                placeholder = "Press OK to type (e.g. Inter, Arsenal, Real Madrid)",
                 leadingIcon = Icons.Default.Search
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
 
             val filteredTeams = remember(teamSearch, allTeamsInSchedule) {
-                if (teamSearch.isBlank()) allTeamsInSchedule.take(25)
-                else allTeamsInSchedule.filter { it.contains(teamSearch, ignoreCase = true) }
+                if (teamSearch.isBlank()) allTeamsInSchedule.take(40)
+                else allTeamsInSchedule.filter { it.contains(teamSearch, ignoreCase = true) }.take(60)
             }
 
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 240.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(bottom = 24.dp)
+            ) {
                 items(filteredTeams) { team ->
                     val isFav = team in favoriteTeams
+                    var focused by remember { mutableStateOf(false) }
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .onFocusChanged { focused = it.isFocused }
                             .clickable { onToggleFavorite(team) }
                             .focusable(),
-                        colors = CardDefaults.cardColors(containerColor = CardDark)
+                        colors = CardDefaults.cardColors(containerColor = if (focused) CardFocused else CardDark),
+                        border = BorderStroke(
+                            width = if (focused) 2.dp else 1.dp,
+                            color = when {
+                                focused -> FocusCyan
+                                isFav -> AccentGreen
+                                else -> Color(0xFF243044)
+                            }
+                        )
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(team, color = Color.White, fontSize = 15.sp)
+                            Text(
+                                text = team,
+                                color = Color.White,
+                                fontSize = 15.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(Modifier.width(8.dp))
                             Icon(
                                 imageVector = if (isFav) Icons.Default.Star else Icons.Outlined.StarBorder,
                                 contentDescription = null,
@@ -1262,26 +1320,35 @@ fun FavoritesScreen(
                     }
                 }
             }
-        }
-
-        // Right column: Matches for favorite teams
-        Column(modifier = Modifier.weight(1.2f)) {
+        } else {
             Text(
-                "Favorite Team Matches (${favMatches.size})",
+                text = "Favorite Team Matches (${favMatches.size})",
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
                 color = AccentGreen
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
             if (favMatches.isEmpty()) {
-                Text("No matches today for your favorited teams.", color = MutedText, fontSize = 14.sp)
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        "No matches today for your favorited teams.",
+                        color = MutedText,
+                        fontSize = 15.sp
+                    )
+                }
             } else {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 330.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    contentPadding = PaddingValues(bottom = 24.dp)
+                ) {
                     items(favMatches, key = { it.id }) { match ->
                         MatchCard(
                             match = match,
                             isHomeFav = match.homeTeam in favoriteTeams,
                             isAwayFav = match.awayTeam in favoriteTeams,
+                            isLeagueFav = match.leagueName in favoriteLeagues,
                             onClick = { onMatchClick(match) }
                         )
                     }
