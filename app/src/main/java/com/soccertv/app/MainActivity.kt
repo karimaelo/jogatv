@@ -675,17 +675,25 @@ fun MatchesScreen(
                 "MY_LEAGUES" -> state.matches.filter {
                     it.leagueName in state.favoriteLeagues ||
                         it.homeTeam in state.favoriteTeams ||
-                        it.awayTeam in state.favoriteTeams
+                        it.awayTeam in state.favoriteTeams ||
+                        it.homeKey in state.favoriteTeams ||
+                        it.awayKey in state.favoriteTeams
                 }
                 "ALL" -> state.matches
                 "FAV" -> state.matches.filter {
-                    it.homeTeam in state.favoriteTeams || it.awayTeam in state.favoriteTeams
+                    it.homeTeam in state.favoriteTeams ||
+                        it.awayTeam in state.favoriteTeams ||
+                        it.homeKey in state.favoriteTeams ||
+                        it.awayKey in state.favoriteTeams
                 }
                 else -> state.matches.filter { it.leagueName == state.selectedLeagueFilter }
             }
             // Bubble favorite-team matches to top when viewing All
             list.sortedByDescending {
-                (it.homeTeam in state.favoriteTeams) || (it.awayTeam in state.favoriteTeams)
+                (it.homeTeam in state.favoriteTeams) ||
+                    (it.awayTeam in state.favoriteTeams) ||
+                    (it.homeKey in state.favoriteTeams) ||
+                    (it.awayKey in state.favoriteTeams)
             }
         }
 
@@ -702,6 +710,8 @@ fun MatchesScreen(
                 filtered.filter {
                     it.homeTeam in state.favoriteTeams ||
                         it.awayTeam in state.favoriteTeams ||
+                        it.homeKey in state.favoriteTeams ||
+                        it.awayKey in state.favoriteTeams ||
                         it.statusState == "in"
                 }.take(12)
             }
@@ -759,8 +769,8 @@ fun MatchesScreen(
                                 items(topGames, key = { "top_${it.id}" }) { match ->
                                     MatchCard(
                                         match = match,
-                                        isHomeFav = match.homeTeam in state.favoriteTeams,
-                                        isAwayFav = match.awayTeam in state.favoriteTeams,
+                                        isHomeFav = match.homeTeam in state.favoriteTeams || match.homeKey in state.favoriteTeams,
+                                        isAwayFav = match.awayTeam in state.favoriteTeams || match.awayKey in state.favoriteTeams,
                                         isLeagueFav = match.leagueName in state.favoriteLeagues,
                                         datePrefix = datePrefix,
                                         modifier = Modifier.width(256.dp),
@@ -835,8 +845,8 @@ fun MatchesScreen(
                             items(leagueMatches, key = { "${leagueName}_${it.id}" }) { match ->
                                 MatchCard(
                                     match = match,
-                                    isHomeFav = match.homeTeam in state.favoriteTeams,
-                                    isAwayFav = match.awayTeam in state.favoriteTeams,
+                                    isHomeFav = match.homeTeam in state.favoriteTeams || match.homeKey in state.favoriteTeams,
+                                    isAwayFav = match.awayTeam in state.favoriteTeams || match.awayKey in state.favoriteTeams,
                                     isLeagueFav = isFavLeague,
                                     datePrefix = datePrefix,
                                     modifier = Modifier.width(256.dp),
@@ -1243,17 +1253,17 @@ fun MatchDetailScreen(
 
         // Favorite Team Toggles + Optional Search Toggle
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            val homeFav = match.homeTeam in favoriteTeams
-            val awayFav = match.awayTeam in favoriteTeams
+            val homeFav = match.homeTeam in favoriteTeams || match.homeKey in favoriteTeams
+            val awayFav = match.awayTeam in favoriteTeams || match.awayKey in favoriteTeams
             FilterChipButton(
                 label = if (homeFav) "★ ${match.homeTeam} (Favorited)" else "☆ Favorite ${match.homeTeam}",
                 selected = homeFav,
-                onClick = { onToggleFavorite(match.homeTeam) }
+                onClick = { onToggleFavorite(match.homeKey) }
             )
             FilterChipButton(
                 label = if (awayFav) "★ ${match.awayTeam} (Favorited)" else "☆ Favorite ${match.awayTeam}",
                 selected = awayFav,
-                onClick = { onToggleFavorite(match.awayTeam) }
+                onClick = { onToggleFavorite(match.awayKey) }
             )
             val hasLineups = matchLineups != null && (matchLineups.home != null || matchLineups.away != null)
             if (hasLineups || isLoadingLineups) {
@@ -1442,7 +1452,12 @@ fun FavoritesScreen(
         (fromMatches + allTeams + com.soccertv.app.data.KnownTeams.popularTeams + favoriteTeams).distinct().sorted()
     }
     val favMatches = remember(matches, favoriteTeams) {
-        matches.filter { it.homeTeam in favoriteTeams || it.awayTeam in favoriteTeams }
+        matches.filter {
+            it.homeTeam in favoriteTeams ||
+                it.awayTeam in favoriteTeams ||
+                it.homeKey in favoriteTeams ||
+                it.awayKey in favoriteTeams
+        }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -1580,8 +1595,8 @@ fun FavoritesScreen(
                     items(favMatches, key = { it.id }) { match ->
                         MatchCard(
                             match = match,
-                            isHomeFav = match.homeTeam in favoriteTeams,
-                            isAwayFav = match.awayTeam in favoriteTeams,
+                            isHomeFav = match.homeTeam in favoriteTeams || match.homeKey in favoriteTeams,
+                            isAwayFav = match.awayTeam in favoriteTeams || match.awayKey in favoriteTeams,
                             isLeagueFav = match.leagueName in favoriteLeagues,
                             onClick = { onMatchClick(match) }
                         )

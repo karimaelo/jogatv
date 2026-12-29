@@ -146,8 +146,8 @@ class SoccerScheduleRepository {
             }
             if (em != null) {
                 km.copy(
-                    homeTeam = em.homeTeam,
-                    awayTeam = em.awayTeam,
+                    homeKey = em.homeTeam,
+                    awayKey = em.awayTeam,
                     leagueName = em.leagueName,
                     leagueLogo = em.leagueLogo.ifBlank { km.leagueLogo },
                     homeColor = em.homeColor,
@@ -293,10 +293,12 @@ class SoccerScheduleRepository {
 
                 val teamA = m["teamA"]?.jsonObject ?: continue
                 val teamB = m["teamB"]?.jsonObject ?: continue
-                val homeName = mapKoooraTeamName(teamA["name"]?.jsonPrimitive?.contentOrNull ?: "Home")
-                val awayName = mapKoooraTeamName(teamB["name"]?.jsonPrimitive?.contentOrNull ?: "Away")
-                val homeShort = teamA["codeName"]?.jsonPrimitive?.contentOrNull ?: homeName
-                val awayShort = teamB["codeName"]?.jsonPrimitive?.contentOrNull ?: awayName
+                val rawHomeName = teamA["name"]?.jsonPrimitive?.contentOrNull ?: "Home"
+                val rawAwayName = teamB["name"]?.jsonPrimitive?.contentOrNull ?: "Away"
+                val homeKey = mapKoooraTeamName(rawHomeName)
+                val awayKey = mapKoooraTeamName(rawAwayName)
+                val homeShort = teamA["codeName"]?.jsonPrimitive?.contentOrNull ?: rawHomeName
+                val awayShort = teamB["codeName"]?.jsonPrimitive?.contentOrNull ?: rawAwayName
                 val homeLogo = teamA["image"]?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull ?: ""
                 val awayLogo = teamB["image"]?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull ?: ""
 
@@ -338,8 +340,10 @@ class SoccerScheduleRepository {
                         leagueCode = compId,
                         leagueName = compName,
                         leagueLogo = compLogo,
-                        homeTeam = homeName,
-                        awayTeam = awayName,
+                        homeTeam = rawHomeName,
+                        awayTeam = rawAwayName,
+                        homeKey = homeKey,
+                        awayKey = awayKey,
                         homeShort = homeShort,
                         awayShort = awayShort,
                         homeLogo = homeLogo,

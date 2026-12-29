@@ -39,6 +39,8 @@ data class SoccerMatch(
     val leagueLogo: String = "",
     val homeTeam: String,
     val awayTeam: String,
+    val homeKey: String = homeTeam,
+    val awayKey: String = awayTeam,
     val homeShort: String,
     val awayShort: String,
     val homeLogo: String,
