@@ -40,6 +40,7 @@ data class MainUiState(
     val selectedDate: LocalDate = LocalDate.now(),
     val scheduleSource: ScheduleSource = ScheduleSource.ESPN,
     val selectedLeagueFilter: String = "ALL",
+    val liveOnly: Boolean = false,
     val matches: List<SoccerMatch> = emptyList(),
     val isInitializing: Boolean = true,
     val isLoadingMatches: Boolean = true,
@@ -253,6 +254,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectLeagueFilter(code: String) {
         _uiState.update { it.copy(selectedLeagueFilter = code) }
+    }
+
+    fun toggleLiveOnly() {
+        _uiState.update { it.copy(liveOnly = !it.liveOnly) }
+    }
+
+    fun clearLiveFilter() {
+        _uiState.update { it.copy(liveOnly = false) }
     }
 
     fun toggleScheduleSource() {

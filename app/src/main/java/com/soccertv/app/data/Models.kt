@@ -1,5 +1,6 @@
 package com.soccertv.app.data
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -8,6 +9,7 @@ enum class SourceType {
     M3U
 }
 
+@Immutable
 @Serializable
 data class PlaylistSource(
     val id: String,
@@ -21,6 +23,7 @@ data class PlaylistSource(
     val channelCount: Int = 0
 )
 
+@Immutable
 @Serializable
 data class Channel(
     val id: String,
@@ -32,6 +35,7 @@ data class Channel(
     val epgChannelId: String = ""
 )
 
+@Immutable
 data class SoccerMatch(
     val id: String,
     val leagueCode: String,
