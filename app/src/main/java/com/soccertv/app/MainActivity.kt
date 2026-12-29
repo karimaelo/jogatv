@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -249,75 +251,120 @@ fun SoccerTvApp(viewModel: MainViewModel) {
         return
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 28.dp, vertical = 20.dp)
-    ) {
-        // Top Navigation Bar
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+    var navExpanded by remember { mutableStateOf(false) }
+    val railWidth by animateDpAsState(targetValue = if (navExpanded) 230.dp else 76.dp, label = "railWidth")
+
+    Row(modifier = Modifier.fillMaxSize()) {
+        // Left Side Navigation Panel (expands on D-pad focus)
+        Column(
+            modifier = Modifier
+                .width(railWidth)
+                .fillMaxHeight()
+                .background(Color(0xFF070B14))
+                .onFocusChanged { navExpanded = it.hasFocus }
+                .padding(horizontal = 12.dp, vertical = 22.dp),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.SportsSoccer,
-                    contentDescription = null,
-                    tint = AccentGreen,
-                    modifier = Modifier.size(32.dp)
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text = "JogaTV",
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-                if (state.channels.isNotEmpty()) {
-                    Spacer(Modifier.width(12.dp))
-                    Text(
-                        text = "${state.channels.size} channels",
-                        fontSize = 13.sp,
-                        color = AccentGreen,
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                ) {
+                    Box(
                         modifier = Modifier
-                            .background(AccentGreen.copy(alpha = 0.15f), RoundedCornerShape(12.dp))
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                            .size(34.dp)
+                            .background(AccentGreen, RoundedCornerShape(10.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.SportsSoccer,
+                            contentDescription = null,
+                            tint = Color.Black,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    if (navExpanded) {
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            text = "JogaTV",
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                SideNavItem(
+                    label = "Matches",
+                    icon = Icons.Default.SportsSoccer,
+                    selected = state.selectedTab == AppTab.MATCHES,
+                    expanded = navExpanded,
+                    onClick = { viewModel.selectTab(AppTab.MATCHES) }
+                )
+                SideNavItem(
+                    label = "Favorites (${state.favoriteTeams.size})",
+                    icon = Icons.Default.Star,
+                    selected = state.selectedTab == AppTab.FAVORITES,
+                    expanded = navExpanded,
+                    onClick = { viewModel.selectTab(AppTab.FAVORITES) }
+                )
+                SideNavItem(
+                    label = "Channels",
+                    icon = Icons.Default.LiveTv,
+                    selected = state.selectedTab == AppTab.CHANNELS,
+                    expanded = navExpanded,
+                    onClick = { viewModel.selectTab(AppTab.CHANNELS) }
+                )
+                SideNavItem(
+                    label = "Settings",
+                    icon = Icons.Default.Settings,
+                    selected = state.selectedTab == AppTab.SOURCES,
+                    expanded = navExpanded,
+                    onClick = { viewModel.selectTab(AppTab.SOURCES) }
+                )
+            }
+
+            if (navExpanded) {
+                Column(modifier = Modifier.padding(horizontal = 12.dp)) {
+                    Text(
+                        text = "v${state.currentVersion}",
+                        color = MutedText,
+                        fontSize = 12.sp
                     )
-                }
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                NavTabButton("Matches", Icons.Default.SportsSoccer, state.selectedTab == AppTab.MATCHES) {
-                    viewModel.selectTab(AppTab.MATCHES)
-                }
-                NavTabButton("Favorites (${state.favoriteTeams.size})", Icons.Default.Star, state.selectedTab == AppTab.FAVORITES) {
-                    viewModel.selectTab(AppTab.FAVORITES)
-                }
-                NavTabButton("Channels", Icons.Default.LiveTv, state.selectedTab == AppTab.CHANNELS) {
-                    viewModel.selectTab(AppTab.CHANNELS)
-                }
-                NavTabButton("Settings", Icons.Default.Settings, state.selectedTab == AppTab.SOURCES) {
-                    viewModel.selectTab(AppTab.SOURCES)
+                    if (state.channels.isNotEmpty()) {
+                        Text(
+                            text = "${state.channels.size} channels",
+                            color = AccentGreen,
+                            fontSize = 12.sp
+                        )
+                    }
                 }
             }
         }
 
-        state.statusMessage?.let { msg ->
-            Spacer(Modifier.height(10.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(FocusCyan.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
-                    .padding(horizontal = 14.dp, vertical = 8.dp)
-            ) {
-                Text(text = msg, color = FocusCyan, fontSize = 14.sp)
+        // Main Content Area
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .padding(horizontal = 24.dp, vertical = 20.dp)
+        ) {
+            state.statusMessage?.let { msg ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(FocusCyan.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Text(text = msg, color = FocusCyan, fontSize = 14.sp)
+                }
+                Spacer(Modifier.height(12.dp))
             }
-        }
 
-        Spacer(Modifier.height(16.dp))
-
-        when (state.selectedTab) {
+            when (state.selectedTab) {
             AppTab.MATCHES -> MatchesScreen(
                 state = state,
                 onSelectDate = { viewModel.selectDate(it) },
@@ -352,6 +399,63 @@ fun SoccerTvApp(viewModel: MainViewModel) {
                 onToggleFavoriteLeague = { viewModel.toggleFavoriteLeague(it) },
                 onCheckUpdates = { viewModel.checkForUpdates(silent = false) }
             )
+        }
+        }
+    }
+}
+
+@Composable
+fun SideNavItem(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    expanded: Boolean,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val bgColor = when {
+        focused -> Color.White
+        selected -> Color.White.copy(alpha = 0.92f)
+        else -> Color.Transparent
+    }
+    val fgColor = when {
+        focused || selected -> Color(0xFF0F172A)
+        else -> Color(0xFFCBD5E1)
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onFocusChanged { focused = it.isFocused }
+            .clip(RoundedCornerShape(28.dp))
+            .clickable { onClick() }
+            .focusable(),
+        shape = RoundedCornerShape(28.dp),
+        color = bgColor,
+        border = if (focused) BorderStroke(2.dp, FocusCyan) else null
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = if (expanded) Arrangement.Start else Arrangement.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = fgColor,
+                modifier = Modifier.size(22.dp)
+            )
+            if (expanded) {
+                Spacer(Modifier.width(14.dp))
+                Text(
+                    text = label,
+                    color = fgColor,
+                    fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium,
+                    fontSize = 15.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
