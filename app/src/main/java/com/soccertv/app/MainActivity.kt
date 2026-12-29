@@ -5,8 +5,21 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -79,8 +92,20 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -102,6 +127,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.cos
+import kotlin.math.sin
 import com.soccertv.app.data.Channel
 import com.soccertv.app.data.ChannelMatcher
 import com.soccertv.app.data.MatchLineups
@@ -154,38 +182,14 @@ class MainActivity : ComponentActivity() {
 fun SoccerTvApp(viewModel: MainViewModel) {
     val state by viewModel.uiState.collectAsState()
     val context = LocalContext.current
+    var splashAnimDone by remember { mutableStateOf(false) }
 
-    if (state.isInitializing) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(BgDark),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(
-                    imageVector = Icons.Default.SportsSoccer,
-                    contentDescription = null,
-                    tint = AccentGreen,
-                    modifier = Modifier.size(64.dp)
-                )
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    text = "JogaTV",
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-                Spacer(Modifier.height(18.dp))
-                CircularProgressIndicator(color = AccentGreen, strokeWidth = 3.dp)
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = "Loading channels & live matches...",
-                    color = MutedText,
-                    fontSize = 14.sp
-                )
-            }
-        }
+    val showSplash = state.isInitializing || !splashAnimDone
+    if (showSplash) {
+        JogaSplashScreen(
+            isInitializing = state.isInitializing,
+            onAnimationComplete = { splashAnimDone = true }
+        )
         return
     }
 
@@ -353,30 +357,27 @@ fun SoccerTvApp(viewModel: MainViewModel) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .background(AccentGreen, RoundedCornerShape(10.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.SportsSoccer,
-                            contentDescription = null,
-                            tint = Color.Black,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
+                    JogaTvLogo(modifier = Modifier.size(38.dp))
                     if (navExpanded) {
                         Spacer(Modifier.width(12.dp))
-                        Text(
-                            text = "JogaTV",
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 1
-                        )
+                        Row {
+                            Text(
+                                text = "Joga",
+                                fontSize = 21.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = "TV",
+                                fontSize = 21.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = AccentGreen,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
 
@@ -2519,6 +2520,378 @@ fun LineupPlayerRow(player: com.soccertv.app.data.LineupPlayer, isStarter: Boole
             }
             Spacer(Modifier.width(8.dp))
             Text(player.position, color = if (focused) FocusCyan else MutedText, fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+fun JogaTvLogo(
+    modifier: Modifier = Modifier,
+    ballRotation: Float = 0f,
+    playScale: Float = 1f,
+    playAlpha: Float = 1f,
+    playOffsetXFraction: Float = 0f
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val s = minOf(w, h)
+        val cx = w / 2f
+        val cy = h / 2f
+        val corner = s * 0.24f
+
+        // 1. Vibrant HD Emerald Rounded-Square Badge
+        drawRoundRect(
+            brush = Brush.linearGradient(
+                colors = listOf(Color(0xFF34D399), Color(0xFF22C55E), Color(0xFF15803D)),
+                start = Offset(0f, 0f),
+                end = Offset(w, h)
+            ),
+            topLeft = Offset.Zero,
+            size = Size(w, h),
+            cornerRadius = CornerRadius(corner, corner)
+        )
+
+        // Subtle top-left glass specular sheen for HD depth
+        drawRoundRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(Color.White.copy(alpha = 0.22f), Color.Transparent),
+                startY = 0f,
+                endY = h * 0.48f
+            ),
+            topLeft = Offset.Zero,
+            size = Size(w, h * 0.55f),
+            cornerRadius = CornerRadius(corner, corner)
+        )
+
+        // Crisp subtle inner edge highlight
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.22f),
+            topLeft = Offset(s * 0.015f, s * 0.015f),
+            size = Size(w - s * 0.03f, h - s * 0.03f),
+            cornerRadius = CornerRadius(corner * 0.94f, corner * 0.94f),
+            style = Stroke(width = s * 0.022f)
+        )
+
+        // 2. Crisp Vector Soccer Ball (outer ring + pentagon + geodesic rim forks)
+        val ballRadius = s * 0.34f
+        val pentRadius = s * 0.185f
+        val forkRadius = s * 0.272f
+
+        rotate(degrees = ballRotation, pivot = Offset(cx, cy)) {
+            val pentPath = Path()
+            val spokePath = Path()
+            for (k in 0 until 5) {
+                val deg = -90.0 + k * 72.0
+                val rad = Math.toRadians(deg)
+                val radL = Math.toRadians(deg - 19.0)
+                val radR = Math.toRadians(deg + 19.0)
+
+                val px = cx + (pentRadius * cos(rad)).toFloat()
+                val py = cy + (pentRadius * sin(rad)).toFloat()
+                if (k == 0) pentPath.moveTo(px, py) else pentPath.lineTo(px, py)
+
+                val fx = cx + (forkRadius * cos(rad)).toFloat()
+                val fy = cy + (forkRadius * sin(rad)).toFloat()
+                val lx = cx + (ballRadius * cos(radL)).toFloat()
+                val ly = cy + (ballRadius * sin(radL)).toFloat()
+                val rx = cx + (ballRadius * cos(radR)).toFloat()
+                val ry = cy + (ballRadius * sin(radR)).toFloat()
+
+                spokePath.moveTo(px, py)
+                spokePath.lineTo(fx, fy)
+                spokePath.moveTo(lx, ly)
+                spokePath.lineTo(fx, fy)
+                spokePath.lineTo(rx, ry)
+            }
+            pentPath.close()
+
+            // Dark emerald contrast backing inside central pentagon
+            drawPath(
+                path = pentPath,
+                color = Color(0xFF0A381F).copy(alpha = 0.42f)
+            )
+
+            // Outer ball ring
+            drawCircle(
+                color = Color.White,
+                radius = ballRadius,
+                center = Offset(cx, cy),
+                style = Stroke(width = s * 0.044f)
+            )
+
+            // Central pentagon outline
+            drawPath(
+                path = pentPath,
+                color = Color.White,
+                style = Stroke(
+                    width = s * 0.032f,
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round
+                )
+            )
+
+            // Geodesic seam spokes & rim forks
+            drawPath(
+                path = spokePath,
+                color = Color.White,
+                style = Stroke(
+                    width = s * 0.030f,
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round
+                )
+            )
+        }
+
+        // 3. Bold Rounded Play Triangle inside the Soccer Ball
+        if (playAlpha > 0.01f && playScale > 0.01f) {
+            val offsetX = playOffsetXFraction * s
+            translate(left = offsetX, top = 0f) {
+                scale(scale = playScale, pivot = Offset(cx, cy)) {
+                    val triPath = Path().apply {
+                        // Slightly offset right (+0.025*s) for optical centering
+                        moveTo(cx - s * 0.072f, cy - s * 0.105f)
+                        lineTo(cx + s * 0.118f, cy)
+                        lineTo(cx - s * 0.072f, cy + s * 0.105f)
+                        close()
+                    }
+                    val cornerEffect = PathEffect.cornerPathEffect(s * 0.032f)
+
+                    // Subtle shadow behind play triangle
+                    translate(left = 0f, top = s * 0.014f) {
+                        drawPath(
+                            path = triPath,
+                            color = Color.Black.copy(alpha = 0.28f * playAlpha),
+                            style = androidx.compose.ui.graphics.drawscope.Fill
+                        )
+                    }
+
+                    // Solid white play triangle with smooth rounded corners
+                    drawPath(
+                        path = triPath,
+                        color = Color.White.copy(alpha = playAlpha),
+                        style = Stroke(
+                            width = s * 0.026f,
+                            join = StrokeJoin.Round,
+                            pathEffect = cornerEffect
+                        )
+                    )
+                    drawPath(
+                        path = triPath,
+                        color = Color.White.copy(alpha = playAlpha)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun JogaSplashScreen(
+    isInitializing: Boolean,
+    onAnimationComplete: () -> Unit
+) {
+    val logoScale = remember { Animatable(0.68f) }
+    val logoAlpha = remember { Animatable(0f) }
+    val ballRotation = remember { Animatable(-34f) }
+
+    val playScale = remember { Animatable(0f) }
+    val playAlpha = remember { Animatable(0f) }
+    val playOffsetX = remember { Animatable(-0.42f) }
+
+    val rippleProgress = remember { Animatable(0f) }
+
+    val titleAlpha = remember { Animatable(0f) }
+    val titleOffsetY = remember { Animatable(26f) }
+
+    val loaderAlpha = remember { Animatable(0f) }
+
+    val infiniteTransition = rememberInfiniteTransition(label = "splashPulse")
+    val barProgress by infiniteTransition.animateFloat(
+        initialValue = -0.35f,
+        targetValue = 1.35f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1250, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "shimmerBar"
+    )
+    val glowBreath by infiniteTransition.animateFloat(
+        initialValue = 0.88f,
+        targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "glowBreath"
+    )
+
+    LaunchedEffect(Unit) {
+        // Stage 1: Large soccer ball badge scales & settles smoothly
+        launch { logoAlpha.animateTo(1f, tween(340, easing = FastOutSlowInEasing)) }
+        launch {
+            logoScale.animateTo(
+                1f,
+                spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow)
+            )
+        }
+        launch { ballRotation.animateTo(0f, tween(520, easing = FastOutSlowInEasing)) }
+
+        delay(440)
+
+        // Stage 2: Play triangle glides in and snaps into the center of the soccer ball
+        launch { playAlpha.animateTo(1f, tween(220)) }
+        launch {
+            playOffsetX.animateTo(
+                0f,
+                spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
+            )
+        }
+        launch {
+            playScale.animateTo(
+                1f,
+                spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow)
+            )
+        }
+        // Expanding stadium ring ripple when play icon locks in
+        delay(120)
+        launch { rippleProgress.animateTo(1f, tween(680, easing = FastOutSlowInEasing)) }
+
+        delay(320)
+
+        // Stage 3: JogaTV title reveals crisply below the logo
+        launch { titleAlpha.animateTo(1f, tween(420, easing = FastOutSlowInEasing)) }
+        launch { titleOffsetY.animateTo(0f, tween(420, easing = FastOutSlowInEasing)) }
+
+        delay(220)
+        launch { loaderAlpha.animateTo(1f, tween(300)) }
+
+        delay(750)
+        onAnimationComplete()
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF050A14)),
+        contentAlignment = Alignment.Center
+    ) {
+        // HD Stadium Radial Spotlight Background
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val center = Offset(size.width / 2f, size.height * 0.42f)
+            val maxR = minOf(size.width, size.height) * 0.72f * glowBreath
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        AccentGreen.copy(alpha = 0.20f * logoAlpha.value),
+                        Color(0xFF0F2922).copy(alpha = 0.16f * logoAlpha.value),
+                        Color.Transparent
+                    ),
+                    center = center,
+                    radius = maxR
+                ),
+                radius = maxR,
+                center = center
+            )
+        }
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            // Big HD Vector Logo (154dp) with pixel-centered emerald ripple ring
+            Box(contentAlignment = Alignment.Center) {
+                Canvas(modifier = Modifier.size(154.dp)) {
+                    val rp = rippleProgress.value
+                    if (rp > 0.01f && rp < 0.99f) {
+                        val ringRadius = (size.minDimension * 0.48f) + (120.dp.toPx() * rp)
+                        drawCircle(
+                            color = AccentGreen.copy(alpha = (1f - rp) * 0.60f),
+                            radius = ringRadius,
+                            center = center,
+                            style = Stroke(width = (3.5.dp.toPx()) * (1f - rp * 0.6f))
+                        )
+                    }
+                }
+                JogaTvLogo(
+                    modifier = Modifier
+                        .size(154.dp)
+                        .graphicsLayer {
+                            scaleX = logoScale.value
+                            scaleY = logoScale.value
+                            alpha = logoAlpha.value
+                        },
+                    ballRotation = ballRotation.value,
+                    playScale = playScale.value,
+                    playAlpha = playAlpha.value,
+                    playOffsetXFraction = playOffsetX.value
+                )
+            }
+
+            Spacer(Modifier.height(26.dp))
+
+            // JogaTV Brand Wordmark
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.graphicsLayer {
+                    alpha = titleAlpha.value
+                    translationY = titleOffsetY.value
+                }
+            ) {
+                Text(
+                    text = "Joga",
+                    fontSize = 48.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.sp,
+                    color = Color.White
+                )
+                Text(
+                    text = "TV",
+                    fontSize = 48.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.sp,
+                    color = AccentGreen
+                )
+            }
+
+            Spacer(Modifier.height(6.dp))
+
+            Text(
+                text = if (isInitializing) "Loading channels & live matches..." else "Ready for kickoff",
+                color = MutedText,
+                fontSize = 14.sp,
+                letterSpacing = 0.4.sp,
+                modifier = Modifier.graphicsLayer {
+                    alpha = loaderAlpha.value
+                }
+            )
+
+            Spacer(Modifier.height(18.dp))
+
+            // Sleek HD Animated Loading Track
+            Box(
+                modifier = Modifier
+                    .width(210.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF1E293B))
+                    .graphicsLayer { alpha = loaderAlpha.value }
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val segWidth = size.width * 0.40f
+                    val startX = (barProgress * size.width) - segWidth / 2f
+                    drawRoundRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(Color.Transparent, AccentGreen, Color(0xFF6EE7B7), Color.Transparent),
+                            startX = startX,
+                            endX = startX + segWidth
+                        ),
+                        topLeft = Offset(startX, 0f),
+                        size = Size(segWidth, size.height),
+                        cornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
+                    )
+                }
+            }
         }
     }
 }
