@@ -577,7 +577,8 @@ fun MatchesScreen(
             }
         }
 
-        // Single Compact Top Bar: Date Stepper + LIVE + League Dropdown + Source + Refresh
+        // Single Compact Top Bar: Date Dropdown + LIVE + League Dropdown + Source + Refresh
+        var showDateMenu by remember { mutableStateOf(false) }
         var showLeagueMenu by remember { mutableStateOf(false) }
         val availableLeagues = remember(state.matches) {
             state.matches.groupBy { it.leagueName }.map { (name, list) ->
@@ -608,19 +609,9 @@ fun MatchesScreen(
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 FilterChipButton(
-                    label = "◀",
-                    selected = false,
-                    onClick = { onSelectDate(state.selectedDate.minusDays(1)) }
-                )
-                FilterChipButton(
-                    label = dateLabel,
-                    selected = true,
-                    onClick = { onSelectDate(today) }
-                )
-                FilterChipButton(
-                    label = "▶",
-                    selected = false,
-                    onClick = { onSelectDate(state.selectedDate.plusDays(1)) }
+                    label = "$dateLabel ▾",
+                    selected = state.selectedDate == today,
+                    onClick = { showDateMenu = true }
                 )
                 LiveFilterChip(
                     active = state.liveOnly,
@@ -653,6 +644,54 @@ fun MatchesScreen(
                     onClick = onRefresh
                 )
             }
+        }
+
+        if (showDateMenu) {
+            val dateChoices = remember(today) {
+                (-3L..10L).map { offset ->
+                    val d = today.plusDays(offset)
+                    val label = when (offset) {
+                        -1L -> "Yesterday (${d.format(DateTimeFormatter.ofPattern("EEE M/d"))})"
+                        0L -> "Today (${d.format(DateTimeFormatter.ofPattern("EEE M/d"))})"
+                        1L -> "Tomorrow (${d.format(DateTimeFormatter.ofPattern("EEE M/d"))})"
+                        else -> d.format(DateTimeFormatter.ofPattern("EEE, MMM d"))
+                    }
+                    d to label
+                }
+            }
+            AlertDialog(
+                onDismissRequest = { showDateMenu = false },
+                containerColor = CardDark,
+                title = {
+                    Text("Select Date", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                },
+                text = {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(340.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(dateChoices) { (date, label) ->
+                            LeagueMenuOptionRow(
+                                label = label,
+                                logoUrl = "",
+                                count = null,
+                                selected = state.selectedDate == date,
+                                onClick = {
+                                    onSelectDate(date)
+                                    showDateMenu = false
+                                }
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showDateMenu = false }) {
+                        Text("Close", color = MutedText)
+                    }
+                }
+            )
         }
 
         if (showLeagueMenu) {
