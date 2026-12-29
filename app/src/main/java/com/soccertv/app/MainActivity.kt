@@ -647,6 +647,10 @@ fun MatchesScreen(
         }
 
         if (showDateMenu) {
+            val dateFocusRequester = remember { FocusRequester() }
+            LaunchedEffect(Unit) {
+                runCatching { dateFocusRequester.requestFocus() }
+            }
             val dateChoices = remember(today) {
                 (-3L..10L).map { offset ->
                     val d = today.plusDays(offset)
@@ -672,12 +676,15 @@ fun MatchesScreen(
                             .height(340.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        items(dateChoices) { (date, label) ->
+                        items(dateChoices.size) { idx ->
+                            val (date, label) = dateChoices[idx]
+                            val isSelected = state.selectedDate == date
                             LeagueMenuOptionRow(
                                 label = label,
                                 logoUrl = "",
                                 count = null,
-                                selected = state.selectedDate == date,
+                                selected = isSelected,
+                                modifier = if (isSelected || idx == 0) Modifier.focusRequester(dateFocusRequester) else Modifier,
                                 onClick = {
                                     onSelectDate(date)
                                     showDateMenu = false
@@ -695,6 +702,10 @@ fun MatchesScreen(
         }
 
         if (showLeagueMenu) {
+            val leagueFocusRequester = remember { FocusRequester() }
+            LaunchedEffect(Unit) {
+                runCatching { leagueFocusRequester.requestFocus() }
+            }
             AlertDialog(
                 onDismissRequest = { showLeagueMenu = false },
                 containerColor = CardDark,
@@ -715,6 +726,7 @@ fun MatchesScreen(
                                     logoUrl = "",
                                     count = null,
                                     selected = state.selectedLeagueFilter == "MY_LEAGUES",
+                                    modifier = Modifier.focusRequester(leagueFocusRequester),
                                     onClick = {
                                         onSelectLeague("MY_LEAGUES")
                                         showLeagueMenu = false
@@ -728,6 +740,7 @@ fun MatchesScreen(
                                 logoUrl = "",
                                 count = state.matches.size,
                                 selected = state.selectedLeagueFilter == "ALL",
+                                modifier = if (state.favoriteLeagues.isEmpty()) Modifier.focusRequester(leagueFocusRequester) else Modifier,
                                 onClick = {
                                     onSelectLeague("ALL")
                                     showLeagueMenu = false
@@ -1011,11 +1024,12 @@ fun LeagueMenuOptionRow(
     logoUrl: String,
     count: Int?,
     selected: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .onFocusChanged { focused = it.isFocused }
             .clip(RoundedCornerShape(10.dp))
