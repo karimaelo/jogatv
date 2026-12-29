@@ -11,6 +11,10 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -71,6 +75,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -78,8 +83,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -90,6 +101,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
+import kotlinx.coroutines.delay
 import com.soccertv.app.data.Channel
 import com.soccertv.app.data.ChannelMatcher
 import com.soccertv.app.data.MatchLineups
@@ -1576,7 +1588,7 @@ fun MatchDetailScreen(
                 value = manualQuery,
                 onValueChange = { manualQuery = it },
                 label = "Search all ${allChannels.size} channels",
-                placeholder = "Press OK to type (e.g. beIN, Sky, Sport TV)",
+                placeholder = "e.g. beIN, Sky, Sport TV",
                 leadingIcon = Icons.Default.Search
             )
             Spacer(Modifier.height(14.dp))
@@ -1784,7 +1796,7 @@ fun FavoritesScreen(
                 value = teamSearch,
                 onValueChange = { teamSearch = it },
                 label = "Search teams to favorite",
-                placeholder = "Press OK to type (e.g. Inter, Arsenal, Real Madrid)",
+                placeholder = "e.g. Inter, Arsenal, Real Madrid",
                 leadingIcon = Icons.Default.Search
             )
             Spacer(Modifier.height(12.dp))
@@ -1901,7 +1913,7 @@ fun AllChannelsScreen(
             value = query,
             onValueChange = { query = it },
             label = "Search ${channels.size} channels",
-            placeholder = "Press OK to type channel name or group (e.g. Sky, beIN, NBC)",
+            placeholder = "e.g. Sky, beIN, NBC, ESPN",
             leadingIcon = Icons.Default.Search
         )
         Spacer(Modifier.height(12.dp))
@@ -1953,7 +1965,11 @@ fun SourcesScreen(
             colors = CardDefaults.cardColors(containerColor = CardDark),
             shape = RoundedCornerShape(14.dp)
         ) {
-            Column(modifier = Modifier.padding(18.dp)) {
+            Column(
+                modifier = Modifier
+                    .padding(18.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -2008,30 +2024,30 @@ fun SourcesScreen(
                     value = name,
                     onValueChange = { name = it },
                     label = "Name (optional)",
-                    placeholder = "Press OK to enter name"
+                    placeholder = "My IPTV"
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
 
                 if (mode == SourceType.XTREAM) {
                     TvTextField(
                         value = serverUrl,
                         onValueChange = { serverUrl = it },
                         label = "Server URL",
-                        placeholder = "e.g. http://host:8080"
+                        placeholder = "http://server-address.com:port"
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(10.dp))
                     TvTextField(
                         value = username,
                         onValueChange = { username = it },
                         label = "Username",
-                        placeholder = "Press OK to enter username"
+                        placeholder = "Enter username"
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(10.dp))
                     TvTextField(
                         value = password,
                         onValueChange = { password = it },
                         label = "Password",
-                        placeholder = "Press OK to enter password",
+                        placeholder = "Enter password",
                         isPassword = true
                     )
                     Spacer(Modifier.height(14.dp))
@@ -2054,7 +2070,7 @@ fun SourcesScreen(
                         value = m3uUrl,
                         onValueChange = { m3uUrl = it },
                         label = "M3U / M3U8 Playlist Link",
-                        placeholder = "Press OK to enter URL"
+                        placeholder = "http://example.com/playlist.m3u"
                     )
                     Spacer(Modifier.height(14.dp))
                     Button(
@@ -2209,93 +2225,126 @@ fun TvTextField(
     label: String,
     placeholder: String = "",
     leadingIcon: ImageVector? = null,
-    isPassword: Boolean = false
+    isPassword: Boolean = false,
+    modifier: Modifier = Modifier
 ) {
-    var boxFocused by remember { mutableStateOf(false) }
+    var isFocused by remember { mutableStateOf(false) }
     var isEditing by remember { mutableStateOf(false) }
-    val inputFocusRequester = remember { FocusRequester() }
+    val focusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    val interactionSource = remember { MutableInteractionSource() }
 
-    if (isEditing) {
-        var hadFocus by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) {
-            inputFocusRequester.requestFocus()
-            keyboardController?.show()
-        }
-        OutlinedTextField(
-            value = value,
-            onValueChange = onValueChange,
-            label = { Text(label) },
-            placeholder = if (placeholder.isNotBlank()) { { Text(placeholder, color = MutedText) } } else null,
-            leadingIcon = if (leadingIcon != null) { { Icon(leadingIcon, null) } } else null,
-            singleLine = true,
-            visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = {
-                keyboardController?.hide()
-                isEditing = false
-            }),
-            modifier = Modifier
-                .fillMaxWidth()
-                .focusRequester(inputFocusRequester)
-                .onFocusChanged {
-                    if (it.isFocused) {
-                        hadFocus = true
-                    } else if (hadFocus) {
-                        isEditing = false
-                    }
-                },
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = FocusCyan,
-                unfocusedBorderColor = Color(0xFF334155),
-                focusedTextColor = Color.White,
-                unfocusedTextColor = Color.White
-            )
-        )
-    } else {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .onFocusChanged { boxFocused = it.isFocused }
-                .clip(RoundedCornerShape(10.dp))
-                .clickable { isEditing = true }
-                .focusable(),
-            shape = RoundedCornerShape(10.dp),
-            color = if (boxFocused) CardFocused else BgDark,
-            border = BorderStroke(
-                width = if (boxFocused) 2.dp else 1.dp,
-                color = if (boxFocused) FocusCyan else Color(0xFF334155)
-            )
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (leadingIcon != null) {
-                    Icon(leadingIcon, null, tint = if (boxFocused) FocusCyan else MutedText, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(10.dp))
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(text = label, color = if (boxFocused) FocusCyan else MutedText, fontSize = 11.sp)
-                    Spacer(Modifier.height(2.dp))
-                    val shown = when {
-                        value.isEmpty() -> placeholder.ifBlank { "Press OK to type" }
-                        isPassword -> "•".repeat(value.length.coerceAtMost(12))
-                        else -> value
-                    }
-                    Text(
-                        text = shown,
-                        color = if (value.isEmpty()) MutedText else Color.White,
-                        fontSize = 14.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+    // Allow pointer/touch click (e.g. scrcpy) to enter edit mode too
+    LaunchedEffect(interactionSource) {
+        interactionSource.interactions.collect { interaction ->
+            if (interaction is PressInteraction.Release) {
+                isEditing = true
             }
         }
     }
+
+    // Explicitly show/hide IME when toggling edit mode
+    LaunchedEffect(isEditing) {
+        if (isEditing) {
+            delay(60)
+            keyboardController?.show()
+        } else {
+            keyboardController?.hide()
+        }
+    }
+
+    // Pressing Back while editing cleanly exits edit mode without leaving the screen
+    BackHandler(enabled = isEditing) {
+        isEditing = false
+    }
+
+    val activeBorderColor = if (isEditing) AccentGreen else Color.White
+
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        readOnly = !isEditing,
+        label = { Text(label) },
+        placeholder = if (placeholder.isNotBlank()) {
+            { Text(placeholder, color = MutedText) }
+        } else null,
+        leadingIcon = if (leadingIcon != null) {
+            {
+                Icon(
+                    imageVector = leadingIcon,
+                    contentDescription = null,
+                    tint = if (isEditing) AccentGreen else if (isFocused) Color.White else MutedText
+                )
+            }
+        } else null,
+        singleLine = true,
+        shape = RoundedCornerShape(8.dp),
+        interactionSource = interactionSource,
+        visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(
+            onDone = {
+                isEditing = false
+            }
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .focusRequester(focusRequester)
+            .onFocusChanged { state ->
+                isFocused = state.isFocused
+                if (!state.isFocused && isEditing) {
+                    isEditing = false
+                }
+            }
+            .onPreviewKeyEvent { event ->
+                val k = event.key
+                if (!isEditing) {
+                    when (k) {
+                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                            if (event.type == KeyEventType.KeyUp) {
+                                isEditing = true
+                            }
+                            true
+                        }
+                        Key.DirectionUp -> if (event.type == KeyEventType.KeyDown) focusManager.moveFocus(FocusDirection.Up) else false
+                        Key.DirectionDown -> if (event.type == KeyEventType.KeyDown) focusManager.moveFocus(FocusDirection.Down) else false
+                        Key.DirectionLeft -> if (event.type == KeyEventType.KeyDown) focusManager.moveFocus(FocusDirection.Left) else false
+                        Key.DirectionRight -> if (event.type == KeyEventType.KeyDown) focusManager.moveFocus(FocusDirection.Right) else false
+                        else -> false
+                    }
+                } else {
+                    when (k) {
+                        Key.DirectionCenter -> {
+                            if (event.type == KeyEventType.KeyUp) {
+                                keyboardController?.show()
+                            }
+                            true
+                        }
+                        Key.Escape -> {
+                            if (event.type == KeyEventType.KeyUp) {
+                                isEditing = false
+                            }
+                            true
+                        }
+                        else -> false
+                    }
+                }
+            },
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = activeBorderColor,
+            unfocusedBorderColor = Color(0xFF475569),
+            focusedLabelColor = activeBorderColor,
+            unfocusedLabelColor = MutedText,
+            focusedTextColor = Color.White,
+            unfocusedTextColor = Color.White,
+            focusedPlaceholderColor = MutedText,
+            unfocusedPlaceholderColor = MutedText,
+            cursorColor = if (isEditing) AccentGreen else Color.Transparent,
+            focusedContainerColor = Color.Transparent,
+            unfocusedContainerColor = Color.Transparent
+        )
+    )
 }
 
 
