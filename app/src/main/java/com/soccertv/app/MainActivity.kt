@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -2018,92 +2019,301 @@ fun AllChannelsScreen(
     onPlayChannel: (Channel, List<Channel>, Int) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
-    var showFavoritesOnly by remember { mutableStateOf(favoriteChannels.isNotEmpty()) }
-    val favCount = remember(channels, favoriteChannels) {
-        channels.count { it.id in favoriteChannels }
-    }
-    val filtered = remember(query, channels, favoriteChannels, showFavoritesOnly) {
-        if (query.isNotBlank()) {
-            val q = query.trim()
-            val hits = channels.filter {
-                it.name.contains(q, ignoreCase = true) ||
-                    it.groupTitle.contains(q, ignoreCase = true)
-            }
-            // Surface favorited channels first in search results
-            val favHits = hits.filter { it.id in favoriteChannels }
-            val otherHits = hits.filter { it.id !in favoriteChannels }
-            (favHits + otherHits).take(120)
-        } else if (showFavoritesOnly) {
-            channels.filter { it.id in favoriteChannels }
-        } else {
-            channels.take(120)
+    val focusManager = LocalFocusManager.current
+
+    val groupedMap = remember(channels) {
+        val map = LinkedHashMap<String, MutableList<Channel>>()
+        for (i in channels.indices) {
+            val ch = channels[i]
+            val group = ch.groupTitle.trim().ifBlank { "Other Channels" }
+            map.getOrPut(group) { ArrayList() }.add(ch)
         }
+        map
+    }
+    val groupNames = remember(groupedMap) { groupedMap.keys.toList() }
+    val favList = remember(channels, favoriteChannels) {
+        channels.filter { it.id in favoriteChannels }
+    }
+
+    val favKey = "__FAVORITES__"
+    var selectedGroup by remember(groupNames) {
+        mutableStateOf(if (favList.isNotEmpty()) favKey else groupNames.firstOrNull() ?: favKey)
+    }
+
+    val activeChannels = remember(selectedGroup, groupedMap, favList) {
+        if (selectedGroup == favKey) favList else groupedMap[selectedGroup].orEmpty()
+    }
+    val channelListState = rememberLazyListState()
+    LaunchedEffect(selectedGroup) {
+        channelListState.scrollToItem(0)
+    }
+
+    val searchResults = remember(query, channels, favoriteChannels) {
+        if (query.isBlank()) {
+            emptyList()
+        } else {
+            val q = query.trim()
+            val favHits = ArrayList<Channel>()
+            val otherHits = ArrayList<Channel>()
+            for (i in channels.indices) {
+                val ch = channels[i]
+                if (ch.name.contains(q, ignoreCase = true) || ch.groupTitle.contains(q, ignoreCase = true)) {
+                    if (ch.id in favoriteChannels) favHits.add(ch) else otherHits.add(ch)
+                    if (favHits.size + otherHits.size >= 150) break
+                }
+            }
+            (favHits + otherHits).take(120)
+        }
+    }
+    val matchingGroups = remember(query, groupNames) {
+        if (query.isBlank()) emptyList()
+        else groupNames.filter { it.contains(query.trim(), ignoreCase = true) }.take(12)
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            FilterChipButton(
-                label = "★ Favorites ($favCount)",
-                selected = showFavoritesOnly && query.isBlank(),
-                onClick = {
-                    showFavoritesOnly = true
-                    query = ""
-                }
-            )
-            FilterChipButton(
-                label = "All Channels (${channels.size})",
-                selected = !showFavoritesOnly || query.isNotBlank(),
-                onClick = { showFavoritesOnly = false }
-            )
-        }
-        Spacer(Modifier.height(10.dp))
         TvTextField(
             value = query,
             onValueChange = { query = it },
-            label = "Search ${channels.size} channels",
+            label = "Search ${channels.size} channels or ${groupNames.size} groups",
             placeholder = "e.g. Sky, beIN, NBC, ESPN",
             leadingIcon = Icons.Default.Search
         )
         Spacer(Modifier.height(12.dp))
+
         if (channels.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("No channels loaded. Add an Xtream login or M3U link in Settings.", color = MutedText)
             }
-        } else if (showFavoritesOnly && query.isBlank() && filtered.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("No favorite channels yet.", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "Search above or browse All Channels, then press RIGHT → OK on the ★ button to save your go-to channels.",
-                        color = MutedText,
-                        fontSize = 14.sp
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    FilterChipButton(
-                        label = "Browse All Channels",
-                        selected = true,
-                        onClick = { showFavoritesOnly = false }
-                    )
+        } else if (query.isNotBlank()) {
+            if (matchingGroups.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(matchingGroups) { grp ->
+                        FilterChipButton(
+                            label = "$grp (${groupedMap[grp]?.size ?: 0})",
+                            selected = false,
+                            onClick = {
+                                selectedGroup = grp
+                                query = ""
+                            }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+            Text(
+                text = "Search Results (${searchResults.size})",
+                color = AccentGreen,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(8.dp))
+            if (searchResults.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("No channels matching \"$query\".", color = MutedText, fontSize = 15.sp)
+                }
+            } else {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(searchResults.size, key = { idx -> searchResults[idx].id }) { idx ->
+                        val ch = searchResults[idx]
+                        ChannelRowCard(
+                            channel = ch,
+                            subtitle = ch.groupTitle.ifBlank { "Live TV" },
+                            isFavorite = ch.id in favoriteChannels,
+                            onToggleFavorite = { onToggleFavoriteChannel(ch.id) },
+                            onClick = { onPlayChannel(ch, searchResults, idx) }
+                        )
+                    }
                 }
             }
         } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(filtered.size, key = { idx -> filtered[idx].id }) { idx ->
-                    val ch = filtered[idx]
-                    ChannelRowCard(
-                        channel = ch,
-                        subtitle = ch.groupTitle.ifBlank { "Live TV" },
-                        isFavorite = ch.id in favoriteChannels,
-                        onToggleFavorite = { onToggleFavoriteChannel(ch.id) },
-                        onClick = { onPlayChannel(ch, filtered, idx) }
+            // Two-Pane TV Layout: Left = Channel Groups, Right = Channels in Selected Group
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                // Left Pane: Groups
+                Column(
+                    modifier = Modifier
+                        .width(275.dp)
+                        .fillMaxHeight()
+                ) {
+                    Text(
+                        text = "GROUPS (${groupNames.size})",
+                        color = MutedText,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(bottom = 8.dp, start = 4.dp)
                     )
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        contentPadding = PaddingValues(bottom = 20.dp)
+                    ) {
+                        item(key = favKey) {
+                            ChannelGroupRow(
+                                label = "Favorites",
+                                count = favList.size,
+                                isFavoritesGroup = true,
+                                selected = selectedGroup == favKey,
+                                onFocused = { selectedGroup = favKey },
+                                onClick = {
+                                    selectedGroup = favKey
+                                    focusManager.moveFocus(FocusDirection.Right)
+                                }
+                            )
+                        }
+                        items(groupNames, key = { "grp_$it" }) { grp ->
+                            ChannelGroupRow(
+                                label = grp,
+                                count = groupedMap[grp]?.size ?: 0,
+                                isFavoritesGroup = false,
+                                selected = selectedGroup == grp,
+                                onFocused = { selectedGroup = grp },
+                                onClick = {
+                                    selectedGroup = grp
+                                    focusManager.moveFocus(FocusDirection.Right)
+                                }
+                            )
+                        }
+                    }
+                }
+
+                // Right Pane: Channels inside Selected Group
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                ) {
+                    Text(
+                        text = if (selectedGroup == favKey) {
+                            "★ Favorite Channels (${activeChannels.size})"
+                        } else {
+                            "$selectedGroup (${activeChannels.size})"
+                        },
+                        color = AccentGreen,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                    if (activeChannels.isEmpty()) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = if (selectedGroup == favKey) "No favorite channels yet" else "No channels in this group",
+                                    color = Color.White,
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (selectedGroup == favKey) {
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        text = "Pick any group on the left or search above, then press RIGHT → OK on ★ to favorite.",
+                                        color = MutedText,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            state = channelListState,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(bottom = 20.dp)
+                        ) {
+                            items(activeChannels.size, key = { idx -> activeChannels[idx].id }) { idx ->
+                                val ch = activeChannels[idx]
+                                ChannelRowCard(
+                                    channel = ch,
+                                    subtitle = ch.groupTitle.ifBlank { "Live TV" },
+                                    isFavorite = ch.id in favoriteChannels,
+                                    onToggleFavorite = { onToggleFavoriteChannel(ch.id) },
+                                    onClick = { onPlayChannel(ch, activeChannels, idx) }
+                                )
+                            }
+                        }
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun ChannelGroupRow(
+    label: String,
+    count: Int,
+    isFavoritesGroup: Boolean,
+    selected: Boolean,
+    onFocused: () -> Unit,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) onFocused()
+            }
+            .clip(RoundedCornerShape(10.dp))
+            .clickable { onClick() }
+            .focusable(),
+        shape = RoundedCornerShape(10.dp),
+        color = when {
+            focused -> CardFocused
+            selected -> AccentGreen.copy(alpha = 0.20f)
+            else -> CardDark
+        },
+        border = BorderStroke(
+            width = if (focused) 2.dp else 1.dp,
+            color = when {
+                focused -> FocusCyan
+                selected -> AccentGreen
+                else -> Color(0xFF243044)
+            }
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                if (isFavoritesGroup) {
+                    Icon(
+                        imageVector = Icons.Default.Star,
+                        contentDescription = null,
+                        tint = GoldStar,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(
+                    text = label,
+                    color = when {
+                        focused -> Color.White
+                        selected -> AccentGreen
+                        else -> Color.White
+                    },
+                    fontSize = 14.sp,
+                    fontWeight = if (selected || focused || isFavoritesGroup) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = count.toString(),
+                color = if (selected) AccentGreen else MutedText,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
         }
     }
 }
