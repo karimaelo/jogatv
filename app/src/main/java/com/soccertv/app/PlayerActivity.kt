@@ -41,7 +41,13 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import coil.load
 import com.soccertv.app.data.PlaylistRepository
+import com.soccertv.app.data.ScheduleSource
+import com.soccertv.app.data.SoccerMatch
+import com.soccertv.app.data.SoccerScheduleRepository
+import com.soccertv.app.data.StandingRow
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 class PlayerActivity : ComponentActivity() {
 
@@ -91,6 +97,7 @@ class PlayerActivity : ComponentActivity() {
     private lateinit var actionPlayPause: IconAction
     private lateinit var actionChannels: IconAction
     private lateinit var actionFavorite: IconAction
+    private lateinit var actionTables: IconAction
     private lateinit var actionBuffer: IconAction
 
     // TiviMate-style translucent left channel drawer (opened on LEFT or Channels button)
@@ -98,6 +105,32 @@ class PlayerActivity : ComponentActivity() {
     private lateinit var drawerHeader: TextView
     private lateinit var drawerListView: ListView
     private var drawerAdapter: BaseAdapter? = null
+
+    // Translucent right-side Live Tables overlay (League Picker -> Live Standings)
+    private val scheduleRepo = SoccerScheduleRepository()
+    private var favoriteLeagueCodes: Set<String> = emptySet()
+    private var favoriteTeamNamesLower: Set<String> = emptySet()
+    private var orderedTableLeagues: List<SoccerScheduleRepository.LeagueSpec> = emptyList()
+    private var currentTableRows: List<StandingRow> = emptyList()
+    private var currentTableHasLive: Boolean = false
+    private var tableOverlayMode: Int = 0 // 0 = league picker, 1 = standings view
+    private var lastSelectedLeagueIndex: Int = 0
+    private var cachedLiveMatches: List<SoccerMatch> = emptyList()
+    private var cachedLiveMatchesAtMs: Long = 0L
+
+    private lateinit var tablesOverlay: LinearLayout
+    private lateinit var tablesHeaderTitle: TextView
+    private lateinit var tablesHeaderStar: TextView
+    private lateinit var tablesHeaderLiveBadge: TextView
+    private lateinit var tablesHeaderHint: TextView
+    private lateinit var tablesColumnHeader: LinearLayout
+    private lateinit var tablesColumnLiveSpacer: View
+    private lateinit var tablesLoadingSpinner: ProgressBar
+    private lateinit var tablesEmptyText: TextView
+    private lateinit var tablesLeagueListView: ListView
+    private var tablesLeagueAdapter: BaseAdapter? = null
+    private lateinit var tablesStandingsListView: ListView
+    private var tablesStandingsAdapter: BaseAdapter? = null
 
     private val uiHandler = Handler(Looper.getMainLooper())
     private val hideInfoToastRunnable = Runnable {
@@ -409,11 +442,15 @@ class PlayerActivity : ComponentActivity() {
         actionFavorite = makeIconAction(R.drawable.ic_player_star_outline) {
             toggleCurrentChannelFavorite()
         }
+        actionTables = makeIconAction(R.drawable.ic_player_table) {
+            closeControlsBar()
+            openTablesOverlay()
+        }
         actionBuffer = makeIconAction(R.drawable.ic_player_buffer) {
             cycleBufferMode()
         }
 
-        val allActions = listOf(actionPlayPause, actionChannels, actionFavorite, actionBuffer)
+        val allActions = listOf(actionPlayPause, actionChannels, actionFavorite, actionTables, actionBuffer)
         allActions.forEachIndexed { idx, act ->
             val lp = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -609,15 +646,451 @@ class PlayerActivity : ComponentActivity() {
             )
         )
 
+        // Translucent Right-Side Live Tables Overlay (League Picker -> Live Standings)
+        val tablesWidthPx = dp(490)
+        tablesOverlay = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(20), dp(18), dp(18))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.RIGHT_LEFT,
+                intArrayOf(
+                    Color.argb(232, 9, 11, 15),
+                    Color.argb(214, 12, 15, 21),
+                    Color.argb(182, 12, 15, 21)
+                )
+            )
+            visibility = View.GONE
+        }
+
+        val tablesHeaderRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), 0, dp(6), dp(2))
+        }
+        tablesHeaderTitle = TextView(this).apply {
+            text = "Live Tables"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        tablesHeaderStar = TextView(this).apply {
+            text = "★"
+            setTextColor(Color.rgb(245, 197, 66))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            visibility = View.GONE
+        }
+        tablesHeaderLiveBadge = TextView(this).apply {
+            text = "● LIVE"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(8), dp(2), dp(8), dp(2))
+            background = GradientDrawable().apply {
+                setColor(Color.argb(95, 229, 72, 77))
+                cornerRadius = 10f * density
+            }
+            visibility = View.GONE
+        }
+        tablesHeaderRow.addView(
+            tablesHeaderTitle,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        )
+        tablesHeaderRow.addView(
+            tablesHeaderStar,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                leftMargin = dp(6)
+            }
+        )
+        tablesHeaderRow.addView(
+            View(this),
+            LinearLayout.LayoutParams(0, 1, 1f)
+        )
+        tablesHeaderRow.addView(
+            tablesHeaderLiveBadge,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        )
+        tablesOverlay.addView(tablesHeaderRow)
+
+        tablesHeaderHint = TextView(this).apply {
+            text = "OK: Open Table  •  BACK / RIGHT: Close"
+            setTextColor(Color.argb(175, 186, 194, 206))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setPadding(dp(6), dp(2), dp(6), dp(10))
+        }
+        tablesOverlay.addView(tablesHeaderHint)
+
+        // Standings column header (hidden during League Picker)
+        tablesColumnHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            background = GradientDrawable().apply { setColor(Color.argb(35, 255, 255, 255)) }
+            visibility = View.GONE
+        }
+        fun colLabel(text: String, widthDp: Int, color: Int = Color.rgb(148, 163, 184), gravity: Int = Gravity.CENTER): TextView {
+            return TextView(this).apply {
+                this.text = text
+                setTextColor(color)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                this.gravity = gravity
+                layoutParams = LinearLayout.LayoutParams(dp(widthDp), ViewGroup.LayoutParams.WRAP_CONTENT)
+            }
+        }
+        tablesColumnHeader.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(dp(8), 1) })
+        tablesColumnHeader.addView(colLabel("#", 24, gravity = Gravity.START))
+        tablesColumnHeader.addView(
+            TextView(this).apply {
+                text = "TEAM"
+                setTextColor(Color.rgb(148, 163, 184))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+        )
+        tablesColumnLiveSpacer = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(48), 1)
+            visibility = View.GONE
+        }
+        tablesColumnHeader.addView(tablesColumnLiveSpacer)
+        tablesColumnHeader.addView(colLabel("P", 28))
+        tablesColumnHeader.addView(colLabel("W", 26))
+        tablesColumnHeader.addView(colLabel("D", 26))
+        tablesColumnHeader.addView(colLabel("L", 26))
+        tablesColumnHeader.addView(colLabel("PTS", 34, color = Color.rgb(34, 197, 94)))
+        tablesOverlay.addView(
+            tablesColumnHeader,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(4)
+            }
+        )
+
+        val tablesBodyContainer = FrameLayout(this)
+
+        tablesLoadingSpinner = ProgressBar(this).apply {
+            isIndeterminate = true
+            indeterminateTintList = android.content.res.ColorStateList.valueOf(Color.rgb(34, 197, 94))
+            visibility = View.GONE
+        }
+        tablesBodyContainer.addView(
+            tablesLoadingSpinner,
+            FrameLayout.LayoutParams(dp(38), dp(38), Gravity.CENTER)
+        )
+
+        tablesEmptyText = TextView(this).apply {
+            text = "No standings available right now."
+            setTextColor(Color.rgb(160, 170, 185))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+        }
+        tablesBodyContainer.addView(
+            tablesEmptyText,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+        )
+
+        fun makeOverlayListSelector(): StateListDrawable = StateListDrawable().apply {
+            val highlight = GradientDrawable().apply {
+                setColor(Color.argb(46, 255, 255, 255))
+                cornerRadius = 10f * density
+            }
+            addState(intArrayOf(android.R.attr.state_focused), highlight)
+            addState(intArrayOf(android.R.attr.state_selected), highlight)
+            addState(intArrayOf(), GradientDrawable().apply { setColor(Color.TRANSPARENT) })
+        }
+
+        // Step 1: League Picker ListView
+        tablesLeagueListView = ListView(this).apply {
+            divider = GradientDrawable().apply { setColor(Color.argb(18, 255, 255, 255)) }
+            dividerHeight = 1
+            isFocusable = true
+            isFocusableInTouchMode = true
+            choiceMode = ListView.CHOICE_MODE_SINGLE
+            selector = makeOverlayListSelector()
+        }
+        orderedTableLeagues = scheduleRepo.standingsLeagues
+        val leagueAdapter = object : BaseAdapter() {
+            override fun getCount(): Int = orderedTableLeagues.size
+            override fun getItem(position: Int): Any = orderedTableLeagues[position]
+            override fun getItemId(position: Int): Long = position.toLong()
+
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val row: LinearLayout
+                val nameTv: TextView
+                val starTv: TextView
+                val arrowTv: TextView
+
+                if (convertView is LinearLayout && convertView.tag is LeagueRowHolder) {
+                    row = convertView
+                    val h = convertView.tag as LeagueRowHolder
+                    nameTv = h.nameTv
+                    starTv = h.starTv
+                    arrowTv = h.arrowTv
+                } else {
+                    row = LinearLayout(this@PlayerActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(dp(12), dp(12), dp(12), dp(12))
+                    }
+                    nameTv = TextView(this@PlayerActivity).apply {
+                        setTextColor(Color.WHITE)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    }
+                    starTv = TextView(this@PlayerActivity).apply {
+                        text = "★"
+                        setTextColor(Color.rgb(245, 197, 66))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    }
+                    arrowTv = TextView(this@PlayerActivity).apply {
+                        text = "›"
+                        setTextColor(Color.argb(165, 203, 213, 225))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+                    }
+                    row.addView(nameTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    row.addView(
+                        starTv,
+                        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                            leftMargin = dp(8)
+                            rightMargin = dp(10)
+                        }
+                    )
+                    row.addView(arrowTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                    row.tag = LeagueRowHolder(nameTv, starTv, arrowTv)
+                }
+
+                val spec = orderedTableLeagues[position]
+                val isFav = spec.code in favoriteLeagueCodes
+                nameTv.text = spec.displayName
+                nameTv.typeface = if (isFav) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                starTv.visibility = if (isFav) View.VISIBLE else View.GONE
+                return row
+            }
+        }
+        tablesLeagueAdapter = leagueAdapter
+        tablesLeagueListView.adapter = leagueAdapter
+        tablesLeagueListView.setOnItemClickListener { _, _, position, _ ->
+            lastSelectedLeagueIndex = position
+            orderedTableLeagues.getOrNull(position)?.let { spec ->
+                loadAndShowStandingsInPlayer(spec)
+            }
+        }
+        tablesBodyContainer.addView(
+            tablesLeagueListView,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+
+        // Step 2: Live Standings ListView
+        tablesStandingsListView = ListView(this).apply {
+            divider = GradientDrawable().apply { setColor(Color.argb(14, 255, 255, 255)) }
+            dividerHeight = 1
+            isFocusable = true
+            isFocusableInTouchMode = true
+            choiceMode = ListView.CHOICE_MODE_SINGLE
+            selector = makeOverlayListSelector()
+            visibility = View.GONE
+        }
+        val standingsAdapter = object : BaseAdapter() {
+            override fun getCount(): Int = currentTableRows.size
+            override fun getItem(position: Int): Any = currentTableRows[position]
+            override fun getItemId(position: Int): Long = position.toLong()
+
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val row: LinearLayout
+                val h: StandingRowHolder
+
+                if (convertView is LinearLayout && convertView.tag is StandingRowHolder) {
+                    row = convertView
+                    h = convertView.tag as StandingRowHolder
+                } else {
+                    row = LinearLayout(this@PlayerActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(dp(8), dp(8), dp(8), dp(8))
+                    }
+                    val zoneBar = View(this@PlayerActivity)
+                    val rankTv = TextView(this@PlayerActivity).apply {
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                        typeface = Typeface.DEFAULT_BOLD
+                    }
+                    val logoImg = ImageView(this@PlayerActivity).apply {
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                    }
+                    val teamNameTv = TextView(this@PlayerActivity).apply {
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    }
+                    val favStarTv = TextView(this@PlayerActivity).apply {
+                        text = "★"
+                        setTextColor(Color.rgb(245, 197, 66))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    }
+                    val teamGroup = LinearLayout(this@PlayerActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+                    teamGroup.addView(
+                        logoImg,
+                        LinearLayout.LayoutParams(dp(20), dp(20)).apply { rightMargin = dp(8) }
+                    )
+                    teamGroup.addView(
+                        teamNameTv,
+                        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    )
+                    teamGroup.addView(
+                        favStarTv,
+                        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                            leftMargin = dp(4)
+                        }
+                    )
+
+                    val liveSlot = FrameLayout(this@PlayerActivity)
+                    val liveScoreTv = TextView(this@PlayerActivity).apply {
+                        setTextColor(Color.WHITE)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                        typeface = Typeface.DEFAULT_BOLD
+                        gravity = Gravity.CENTER
+                        maxLines = 1
+                    }
+                    liveSlot.addView(
+                        liveScoreTv,
+                        FrameLayout.LayoutParams(dp(42), dp(20), Gravity.CENTER)
+                    )
+
+                    fun statTv(widthDp: Int, bold: Boolean = false): TextView = TextView(this@PlayerActivity).apply {
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, if (bold) 13.5f else 12.5f)
+                        if (bold) typeface = Typeface.DEFAULT_BOLD
+                        gravity = Gravity.CENTER
+                        layoutParams = LinearLayout.LayoutParams(dp(widthDp), ViewGroup.LayoutParams.WRAP_CONTENT)
+                    }
+                    val playedTv = statTv(28)
+                    val winsTv = statTv(26)
+                    val drawsTv = statTv(26)
+                    val lossesTv = statTv(26)
+                    val ptsTv = statTv(34, bold = true)
+
+                    row.addView(zoneBar, LinearLayout.LayoutParams(dp(3), dp(20)).apply { rightMargin = dp(5) })
+                    row.addView(rankTv, LinearLayout.LayoutParams(dp(24), ViewGroup.LayoutParams.WRAP_CONTENT))
+                    row.addView(teamGroup, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    row.addView(liveSlot, LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT))
+                    row.addView(playedTv)
+                    row.addView(winsTv)
+                    row.addView(drawsTv)
+                    row.addView(lossesTv)
+                    row.addView(ptsTv)
+
+                    h = StandingRowHolder(zoneBar, rankTv, logoImg, teamNameTv, favStarTv, liveSlot, liveScoreTv, playedTv, winsTv, drawsTv, lossesTv, ptsTv)
+                    row.tag = h
+                }
+
+                val item = currentTableRows[position]
+                val isFavTeam = item.teamName.lowercase() in favoriteTeamNamesLower
+                val labelLower = item.zoneLabel.lowercase()
+                val zoneColor = when {
+                    labelLower.contains("champions") -> Color.rgb(34, 197, 94)
+                    labelLower.contains("europa") || labelLower.contains("conference") || labelLower.contains("playoff") -> Color.rgb(56, 189, 248)
+                    labelLower.contains("relegation") -> Color.rgb(229, 72, 77)
+                    item.zoneColor.isNotBlank() -> {
+                        val hex = item.zoneColor.trim().removePrefix("#")
+                        if (hex.length == 6) hex.toIntOrNull(16)?.let { 0xFF000000.toInt() or it } ?: Color.TRANSPARENT
+                        else Color.TRANSPARENT
+                    }
+                    else -> Color.TRANSPARENT
+                }
+                h.zoneBar.background = GradientDrawable().apply {
+                    setColor(zoneColor)
+                    cornerRadius = 2f * density
+                }
+                h.rankTv.text = "${item.rank}"
+                h.rankTv.setTextColor(if (isFavTeam) Color.WHITE else Color.rgb(148, 163, 184))
+                h.teamNameTv.text = item.teamName
+                h.teamNameTv.setTextColor(if (isFavTeam || item.isLive) Color.WHITE else Color.rgb(229, 231, 235))
+                h.teamNameTv.typeface = if (isFavTeam) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                h.favStarTv.visibility = if (isFavTeam) View.VISIBLE else View.GONE
+
+                if (item.teamLogo.isNotBlank()) {
+                    h.logoImg.visibility = View.VISIBLE
+                    h.logoImg.load(item.teamLogo) {
+                        crossfade(false)
+                        size(64, 64)
+                    }
+                } else {
+                    h.logoImg.visibility = View.GONE
+                }
+
+                h.liveSlot.visibility = if (currentTableHasLive) View.VISIBLE else View.GONE
+                if (item.isLive) {
+                    h.liveScoreTv.visibility = View.VISIBLE
+                    h.liveScoreTv.text = item.liveScoreText
+                    val pillColor = when (item.liveDeltaPoints) {
+                        3 -> Color.rgb(21, 154, 83)   // Winning (solid green)
+                        1 -> Color.rgb(125, 133, 144) // Draw (solid gray)
+                        else -> Color.rgb(217, 48, 37) // Losing (solid red)
+                    }
+                    h.liveScoreTv.background = GradientDrawable().apply {
+                        setColor(pillColor)
+                        cornerRadius = 6f * density
+                    }
+                } else {
+                    h.liveScoreTv.visibility = View.INVISIBLE
+                }
+
+                h.playedTv.text = "${item.played}"
+                h.playedTv.setTextColor(if (item.isLive) Color.WHITE else Color.rgb(209, 213, 219))
+                h.playedTv.typeface = if (item.isLive) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                h.winsTv.text = "${item.wins}"
+                h.winsTv.setTextColor(Color.rgb(148, 163, 184))
+                h.drawsTv.text = "${item.draws}"
+                h.drawsTv.setTextColor(Color.rgb(148, 163, 184))
+                h.lossesTv.text = "${item.losses}"
+                h.lossesTv.setTextColor(Color.rgb(148, 163, 184))
+                h.ptsTv.text = "${item.points}"
+                h.ptsTv.setTextColor(if (item.isLive) Color.rgb(34, 197, 94) else Color.WHITE)
+                return row
+            }
+        }
+        tablesStandingsAdapter = standingsAdapter
+        tablesStandingsListView.adapter = standingsAdapter
+        tablesBodyContainer.addView(
+            tablesStandingsListView,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+
+        tablesOverlay.addView(
+            tablesBodyContainer,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        )
+        root.addView(
+            tablesOverlay,
+            FrameLayout.LayoutParams(
+                tablesWidthPx,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                Gravity.END
+            )
+        )
+
         setContentView(root)
 
         val prefs = getSharedPreferences("player_prefs", Context.MODE_PRIVATE)
         bufferMode = prefs.getInt("buffer_mode", 1).coerceIn(0, 2)
         lifecycleScope.launch {
-            val savedFavs = runCatching { PlaylistRepository(this@PlayerActivity).getFavoriteChannels() }
-                .getOrDefault(emptySet())
+            val repo = PlaylistRepository(this@PlayerActivity)
+            val savedFavs = runCatching { repo.getFavoriteChannels() }.getOrDefault(emptySet())
+            val savedFavLeagues = runCatching { repo.getFavoriteLeagues() }.getOrDefault(emptySet())
+            val savedFavTeams = runCatching { repo.getFavoriteTeams() }.getOrDefault(emptySet())
             favoriteChannelIds.clear()
             favoriteChannelIds.addAll(savedFavs)
+            favoriteLeagueCodes = savedFavLeagues.mapNotNull { scheduleRepo.resolveEspnLeagueCode("", it) }.toSet()
+            favoriteTeamNamesLower = savedFavTeams.map { it.lowercase() }.toSet()
+            orderedTableLeagues = scheduleRepo.standingsLeagues.sortedWith(
+                compareByDescending<SoccerScheduleRepository.LeagueSpec> { it.code in favoriteLeagueCodes }
+                    .thenBy { scheduleRepo.standingsLeagues.indexOf(it) }
+            )
+            tablesLeagueAdapter?.notifyDataSetChanged()
             isFavoritesList = channelIds.isNotEmpty() &&
                 channelIds.all { it.isNotBlank() && it in savedFavs }
             updateControlsUi()
@@ -633,6 +1106,27 @@ class PlayerActivity : ComponentActivity() {
         val numTv: TextView,
         val nameTv: TextView,
         val liveDot: TextView
+    )
+
+    private data class LeagueRowHolder(
+        val nameTv: TextView,
+        val starTv: TextView,
+        val arrowTv: TextView
+    )
+
+    private data class StandingRowHolder(
+        val zoneBar: View,
+        val rankTv: TextView,
+        val logoImg: ImageView,
+        val teamNameTv: TextView,
+        val favStarTv: TextView,
+        val liveSlot: FrameLayout,
+        val liveScoreTv: TextView,
+        val playedTv: TextView,
+        val winsTv: TextView,
+        val drawsTv: TextView,
+        val lossesTv: TextView,
+        val ptsTv: TextView
     )
 
     private fun isCurrentChannelFavorite(): Boolean =
@@ -774,10 +1268,11 @@ class PlayerActivity : ComponentActivity() {
         actionFavorite.label.text = if (fav) "Remove Favorite" else "Add to Favorites"
         actionFavorite.container.visibility = if (currentId.isNotBlank()) View.VISIBLE else View.GONE
 
+        actionTables.label.text = "Tables"
         actionBuffer.label.text = bufferShortLabel()
 
         val density = resources.displayMetrics.density
-        listOf(actionPlayPause, actionChannels, actionFavorite, actionBuffer).forEach {
+        listOf(actionPlayPause, actionChannels, actionFavorite, actionTables, actionBuffer).forEach {
             refreshActionVisual(it, density)
         }
     }
@@ -811,6 +1306,7 @@ class PlayerActivity : ComponentActivity() {
 
     private fun openControlsBar() {
         closeDrawer()
+        closeTablesOverlay()
         infoToastBar.visibility = View.GONE
         updateControlsUi()
         controlsBar.visibility = View.VISIBLE
@@ -829,11 +1325,103 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun showInfoToastBriefly() {
-        if (controlsBar.visibility == View.VISIBLE || channelDrawer.visibility == View.VISIBLE) return
+        if (controlsBar.visibility == View.VISIBLE ||
+            channelDrawer.visibility == View.VISIBLE ||
+            tablesOverlay.visibility == View.VISIBLE
+        ) return
         updateControlsUi()
         infoToastBar.visibility = View.VISIBLE
         uiHandler.removeCallbacks(hideInfoToastRunnable)
         uiHandler.postDelayed(hideInfoToastRunnable, 3500L)
+    }
+
+    private fun openTablesOverlay() {
+        closeControlsBar()
+        closeDrawer()
+        infoToastBar.visibility = View.GONE
+        orderedTableLeagues = scheduleRepo.standingsLeagues.sortedWith(
+            compareByDescending<SoccerScheduleRepository.LeagueSpec> { it.code in favoriteLeagueCodes }
+                .thenBy { scheduleRepo.standingsLeagues.indexOf(it) }
+        )
+        tablesLeagueAdapter?.notifyDataSetChanged()
+        tablesOverlay.visibility = View.VISIBLE
+        showTablesLeaguePicker()
+    }
+
+    private fun showTablesLeaguePicker() {
+        tableOverlayMode = 0
+        tablesHeaderTitle.text = "Live Tables"
+        tablesHeaderStar.visibility = View.GONE
+        tablesHeaderLiveBadge.visibility = View.GONE
+        tablesHeaderHint.text = "OK: Open Table  •  BACK / RIGHT: Close"
+        tablesColumnHeader.visibility = View.GONE
+        tablesLoadingSpinner.visibility = View.GONE
+        tablesEmptyText.visibility = View.GONE
+        tablesStandingsListView.visibility = View.GONE
+        tablesLeagueListView.visibility = View.VISIBLE
+        val sel = lastSelectedLeagueIndex.coerceIn(0, maxOf(0, orderedTableLeagues.lastIndex))
+        tablesLeagueListView.setSelection(sel)
+        tablesLeagueListView.requestFocus()
+    }
+
+    private fun loadAndShowStandingsInPlayer(spec: SoccerScheduleRepository.LeagueSpec) {
+        tableOverlayMode = 1
+        tablesHeaderTitle.text = spec.displayName
+        tablesHeaderStar.visibility = if (spec.code in favoriteLeagueCodes) View.VISIBLE else View.GONE
+        tablesHeaderLiveBadge.visibility = View.GONE
+        tablesHeaderHint.text = "BACK / LEFT: Leagues  •  RIGHT: Close"
+        tablesLeagueListView.visibility = View.GONE
+        tablesStandingsListView.visibility = View.GONE
+        tablesColumnHeader.visibility = View.GONE
+        tablesEmptyText.visibility = View.GONE
+        tablesLoadingSpinner.visibility = View.VISIBLE
+
+        lifecycleScope.launch {
+            val now = System.currentTimeMillis()
+            val standingsDeferred = async {
+                runCatching { scheduleRepo.fetchLeagueStandings(spec.code, spec.displayName) }.getOrNull()
+            }
+            val matchesDeferred = async {
+                if (now - cachedLiveMatchesAtMs < 45_000L && cachedLiveMatches.isNotEmpty()) {
+                    cachedLiveMatches
+                } else {
+                    val fresh = runCatching {
+                        scheduleRepo.fetchMatchesForDate(LocalDate.now(), ScheduleSource.ESPN)
+                    }.getOrDefault(emptyList())
+                    if (fresh.isNotEmpty()) {
+                        cachedLiveMatches = fresh
+                        cachedLiveMatchesAtMs = System.currentTimeMillis()
+                    }
+                    fresh
+                }
+            }
+            val fetched = standingsDeferred.await()
+            val liveMatches = matchesDeferred.await()
+            if (tablesOverlay.visibility != View.VISIBLE || tableOverlayMode != 1) return@launch
+
+            val finalTable = fetched?.let { scheduleRepo.applyLiveMatchesOverlay(it, liveMatches) }
+            tablesLoadingSpinner.visibility = View.GONE
+
+            if (finalTable == null || finalTable.rows.isEmpty()) {
+                tablesEmptyText.visibility = View.VISIBLE
+                return@launch
+            }
+
+            tablesHeaderTitle.text = finalTable.leagueName
+            tablesHeaderLiveBadge.visibility = if (finalTable.hasLiveOverlay) View.VISIBLE else View.GONE
+            tablesColumnLiveSpacer.visibility = if (finalTable.hasLiveOverlay) View.VISIBLE else View.GONE
+            currentTableRows = finalTable.rows
+            currentTableHasLive = finalTable.hasLiveOverlay
+            tablesStandingsAdapter?.notifyDataSetChanged()
+            tablesColumnHeader.visibility = View.VISIBLE
+            tablesStandingsListView.visibility = View.VISIBLE
+            tablesStandingsListView.setSelection(0)
+            tablesStandingsListView.requestFocus()
+        }
+    }
+
+    private fun closeTablesOverlay() {
+        tablesOverlay.visibility = View.GONE
     }
 
     private fun togglePlayPause() {
@@ -960,6 +1548,7 @@ class PlayerActivity : ComponentActivity() {
 
     private fun openDrawer() {
         closeControlsBar()
+        closeTablesOverlay()
         infoToastBar.visibility = View.GONE
         drawerHeader.text = "Channels (${channelNames.size})"
         drawerAdapter?.notifyDataSetChanged()
@@ -1027,6 +1616,39 @@ class PlayerActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (tablesOverlay.visibility == View.VISIBLE) {
+            if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    if (tableOverlayMode == 1) {
+                        showTablesLeaguePicker()
+                    } else {
+                        closeTablesOverlay()
+                    }
+                }
+                return true
+            }
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                when (event.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        if (tableOverlayMode == 1) {
+                            showTablesLeaguePicker()
+                        } else {
+                            closeTablesOverlay()
+                        }
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        closeTablesOverlay()
+                        return true
+                    }
+                }
+            }
+            return super.dispatchKeyEvent(event)
+        }
+        if (controlsBar.visibility == View.VISIBLE && event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_DOWN) closeControlsBar()
+            return true
+        }
         if (controlsBar.visibility == View.VISIBLE && event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_BACK,
@@ -1051,6 +1673,9 @@ class PlayerActivity : ComponentActivity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (tablesOverlay.visibility == View.VISIBLE) {
+            return super.onKeyDown(keyCode, event)
+        }
         if (channelDrawer.visibility == View.VISIBLE) {
             when (keyCode) {
                 KeyEvent.KEYCODE_BACK,

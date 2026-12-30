@@ -172,6 +172,66 @@ class SoccerScheduleRepository {
         }.getOrNull()
     }
 
+    fun applyLiveMatchesOverlay(
+        base: LeagueStandings,
+        matches: List<SoccerMatch>
+    ): LeagueStandings {
+        val liveLeagueMatches = matches.filter { m ->
+            m.statusState == "in" &&
+                (resolveEspnLeagueCode(m.leagueCode, m.leagueName) == base.leagueCode)
+        }
+        if (liveLeagueMatches.isEmpty()) return base.copy(hasLiveOverlay = false)
+
+        data class LiveDelta(val pts: Int, val gd: Int, val w: Int, val d: Int, val l: Int, val score: String)
+        val liveByTeam = HashMap<String, LiveDelta>()
+        for (m in liveLeagueMatches) {
+            val hs = m.homeScore.toIntOrNull() ?: 0
+            val ascr = m.awayScore.toIntOrNull() ?: 0
+            val scoreStr = "$hs - $ascr"
+            val homeDelta = when {
+                hs > ascr -> LiveDelta(3, hs - ascr, 1, 0, 0, scoreStr)
+                hs < ascr -> LiveDelta(0, hs - ascr, 0, 0, 1, scoreStr)
+                else -> LiveDelta(1, 0, 0, 1, 0, scoreStr)
+            }
+            val awayDelta = when {
+                ascr > hs -> LiveDelta(3, ascr - hs, 1, 0, 0, scoreStr)
+                ascr < hs -> LiveDelta(0, ascr - hs, 0, 0, 1, scoreStr)
+                else -> LiveDelta(1, 0, 0, 1, 0, scoreStr)
+            }
+            liveByTeam[m.homeTeam.lowercase()] = homeDelta
+            if (m.homeKey.isNotBlank()) liveByTeam[m.homeKey.lowercase()] = homeDelta
+            liveByTeam[m.awayTeam.lowercase()] = awayDelta
+            if (m.awayKey.isNotBlank()) liveByTeam[m.awayKey.lowercase()] = awayDelta
+        }
+
+        var appliedAny = false
+        val updatedRows = base.rows.map { row ->
+            val delta = liveByTeam[row.teamName.lowercase()]
+            if (delta != null) {
+                appliedAny = true
+                row.copy(
+                    played = row.played + 1,
+                    wins = row.wins + delta.w,
+                    draws = row.draws + delta.d,
+                    losses = row.losses + delta.l,
+                    goalDiff = row.goalDiff + delta.gd,
+                    points = row.points + delta.pts,
+                    isLive = true,
+                    liveDeltaPoints = delta.pts,
+                    liveScoreText = delta.score
+                )
+            } else {
+                row
+            }
+        }
+        if (!appliedAny) return base.copy(hasLiveOverlay = false)
+
+        val resorted = updatedRows
+            .sortedWith(compareByDescending<StandingRow> { it.points }.thenByDescending { it.goalDiff }.thenBy { it.rank })
+            .mapIndexed { idx, r -> r.copy(rank = idx + 1) }
+        return base.copy(rows = resorted, hasLiveOverlay = true)
+    }
+
     suspend fun fetchAllTeamsWithLogos(): Map<String, String> = withContext(Dispatchers.IO) {
         val deferred = leagues.map { league ->
             async {
