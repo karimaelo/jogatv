@@ -26,6 +26,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.annotation.OptIn
+import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -39,18 +40,23 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import coil.load
+import com.soccertv.app.data.PlaylistRepository
+import kotlinx.coroutines.launch
 
 class PlayerActivity : ComponentActivity() {
 
     private var player: ExoPlayer? = null
     private lateinit var playerView: PlayerView
+    private var currentId: String = ""
     private var currentUrl: String = ""
     private var activeUrl: String = ""
     private var channelName: String = ""
     private var channelLogo: String = ""
+    private var channelIds: List<String> = emptyList()
     private var channelUrls: List<String> = emptyList()
     private var channelNames: List<String> = emptyList()
     private var channelLogos: List<String> = emptyList()
+    private var favoriteChannelIds: MutableSet<String> = linkedSetOf()
     private var currentIndex: Int = 0
     private var triedHlsFallback = false
     private var userPaused = false
@@ -67,16 +73,25 @@ class PlayerActivity : ComponentActivity() {
     private lateinit var infoToastSpec: TextView
     private lateinit var infoToastHint: TextView
 
-    // TiviMate-inspired translucent bottom control panel (opened on OK)
+    // TiviMate-style translucent bottom control panel (opened on OK)
     private lateinit var controlsBar: LinearLayout
     private lateinit var barLogoView: ImageView
     private lateinit var barChannelTitle: TextView
     private lateinit var barMetaText: TextView
-    private lateinit var btnPlayPause: TextView
-    private lateinit var btnChannels: TextView
-    private lateinit var btnBuffer: TextView
 
-    // TiviMate-inspired translucent left channel drawer (opened on LEFT or Channels button)
+    private data class IconAction(
+        val container: LinearLayout,
+        val circle: FrameLayout,
+        val icon: ImageView,
+        val label: TextView
+    )
+
+    private lateinit var actionPlayPause: IconAction
+    private lateinit var actionChannels: IconAction
+    private lateinit var actionFavorite: IconAction
+    private lateinit var actionBuffer: IconAction
+
+    // TiviMate-style translucent left channel drawer (opened on LEFT or Channels button)
     private lateinit var channelDrawer: LinearLayout
     private lateinit var drawerListView: ListView
     private var drawerAdapter: BaseAdapter? = null
@@ -89,18 +104,20 @@ class PlayerActivity : ComponentActivity() {
         closeControlsBar()
     }
     private val reconnectRunnable = Runnable {
-        rebufferStream("Reconnecting to stream...")
+        rebufferStream()
     }
     private val stallWatchdogRunnable = Runnable {
         if (!userPaused && player?.playbackState == Player.STATE_BUFFERING) {
-            rebufferStream("Stream stalled — reconnecting...")
+            rebufferStream()
         }
     }
 
     companion object {
+        private const val EXTRA_ID = "extra_id"
         private const val EXTRA_URL = "extra_url"
         private const val EXTRA_NAME = "extra_name"
         private const val EXTRA_LOGO = "extra_logo"
+        private const val EXTRA_IDS = "extra_ids"
         private const val EXTRA_URLS = "extra_urls"
         private const val EXTRA_NAMES = "extra_names"
         private const val EXTRA_LOGOS = "extra_logos"
@@ -108,6 +125,9 @@ class PlayerActivity : ComponentActivity() {
 
         @Volatile
         private var activeInstance: PlayerActivity? = null
+
+        @Volatile
+        var onFavoriteChannelToggled: ((String) -> Unit)? = null
 
         fun stopIfRunning() {
             activeInstance?.let { inst ->
@@ -128,14 +148,18 @@ class PlayerActivity : ComponentActivity() {
         ) {
             val capped = if (playlist.size > 120) playlist.take(120) else playlist
             val safeIdx = startIndex.coerceIn(0, maxOf(0, capped.size - 1))
+            val ids = ArrayList(capped.map { it.id })
             val urls = ArrayList(capped.map { it.streamUrl })
             val names = ArrayList(capped.map { it.name })
             val logos = ArrayList(capped.map { it.logoUrl })
+            val initialId = capped.getOrNull(safeIdx)?.id ?: ""
             val initialLogo = capped.getOrNull(safeIdx)?.logoUrl ?: ""
             val intent = Intent(context, PlayerActivity::class.java).apply {
+                putExtra(EXTRA_ID, initialId)
                 putExtra(EXTRA_URL, streamUrl)
                 putExtra(EXTRA_NAME, channelName)
                 putExtra(EXTRA_LOGO, initialLogo)
+                putStringArrayListExtra(EXTRA_IDS, ids)
                 putStringArrayListExtra(EXTRA_URLS, urls)
                 putStringArrayListExtra(EXTRA_NAMES, names)
                 putStringArrayListExtra(EXTRA_LOGOS, logos)
@@ -151,19 +175,23 @@ class PlayerActivity : ComponentActivity() {
         activeInstance = this
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
+        currentId = intent.getStringExtra(EXTRA_ID) ?: ""
         currentUrl = intent.getStringExtra(EXTRA_URL) ?: ""
         channelName = intent.getStringExtra(EXTRA_NAME) ?: "Live Stream"
         channelLogo = intent.getStringExtra(EXTRA_LOGO) ?: ""
+        channelIds = intent.getStringArrayListExtra(EXTRA_IDS) ?: listOf(currentId)
         channelUrls = intent.getStringArrayListExtra(EXTRA_URLS) ?: listOf(currentUrl)
         channelNames = intent.getStringArrayListExtra(EXTRA_NAMES) ?: listOf(channelName)
         channelLogos = intent.getStringArrayListExtra(EXTRA_LOGOS) ?: List(channelUrls.size) { channelLogo }
         currentIndex = intent.getIntExtra(EXTRA_INDEX, 0).coerceIn(0, maxOf(0, channelUrls.size - 1))
         if (channelUrls.isEmpty()) {
+            channelIds = listOf(currentId)
             channelUrls = listOf(currentUrl)
             channelNames = listOf(channelName)
             channelLogos = listOf(channelLogo)
             currentIndex = 0
         }
+        currentId = channelIds.getOrElse(currentIndex) { currentId }
         channelLogo = channelLogos.getOrElse(currentIndex) { channelLogo }
         activeUrl = currentUrl
 
@@ -245,7 +273,7 @@ class PlayerActivity : ComponentActivity() {
         }
         infoToastBar.addView(
             infoToastLogo,
-            LinearLayout.LayoutParams(dp(58), dp(38)).apply { rightMargin = dp(14) }
+            LinearLayout.LayoutParams(dp(50), dp(36)).apply { rightMargin = dp(14) }
         )
         infoToastBar.addView(
             toastTextCol,
@@ -264,16 +292,16 @@ class PlayerActivity : ComponentActivity() {
             )
         )
 
-        // TiviMate-Style Translucent Bottom Control Panel (opened on OK button)
+        // TiviMate-Style Translucent Bottom Control Panel (floating circular icons + subtle labels)
         controlsBar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(28), dp(26), dp(28), dp(22))
+            setPadding(dp(32), dp(28), dp(32), dp(22))
             background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(
-                    Color.argb(0, 6, 10, 18),
-                    Color.argb(165, 8, 13, 24),
-                    Color.argb(215, 7, 11, 20) // ~84% at bottom edge, fading smoothly into live video
+                    Color.argb(0, 6, 8, 12),
+                    Color.argb(175, 8, 10, 14),
+                    Color.argb(232, 6, 8, 12)
                 )
             )
             visibility = View.GONE
@@ -297,7 +325,7 @@ class PlayerActivity : ComponentActivity() {
             ellipsize = TextUtils.TruncateAt.END
         }
         barMetaText = TextView(this).apply {
-            setTextColor(Color.argb(215, 203, 213, 225))
+            setTextColor(Color.argb(195, 203, 213, 225))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
         }
         barTitleCol.addView(barChannelTitle)
@@ -305,7 +333,7 @@ class PlayerActivity : ComponentActivity() {
 
         headerRow.addView(
             barLogoView,
-            LinearLayout.LayoutParams(dp(64), dp(42)).apply { rightMargin = dp(14) }
+            LinearLayout.LayoutParams(dp(52), dp(38)).apply { rightMargin = dp(14) }
         )
         headerRow.addView(
             barTitleCol,
@@ -314,60 +342,86 @@ class PlayerActivity : ComponentActivity() {
         controlsBar.addView(
             headerRow,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(14)
+                bottomMargin = dp(16)
             }
         )
 
-        val pillsRow = LinearLayout(this).apply {
+        // TiviMate-style horizontal row of borderless circular icon actions
+        val actionsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
 
-        fun makeControlPill(accentColor: Int, onClickAction: () -> Unit): TextView {
-            return TextView(this).apply {
-                setTextColor(Color.WHITE)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                typeface = Typeface.DEFAULT_BOLD
-                gravity = Gravity.CENTER
+        fun makeIconAction(iconRes: Int, onClickAction: () -> Unit): IconAction {
+            lateinit var actionRef: IconAction
+            val col = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
                 isFocusable = true
                 isClickable = true
-                setPadding(dp(16), dp(9), dp(16), dp(9))
-                tag = accentColor
-                background = buildPillDrawable(density, focused = false, active = false, accentColor = accentColor)
+                minimumWidth = dp(112)
+                setPadding(dp(10), dp(4), dp(10), dp(4))
                 setOnClickListener {
                     scheduleHideControls()
                     onClickAction()
                 }
-                setOnFocusChangeListener { v, hasFocus ->
+                setOnFocusChangeListener { _, hasFocus ->
                     if (hasFocus) scheduleHideControls()
-                    refreshPillVisual(v as TextView, density)
+                    refreshActionVisual(actionRef, density)
                 }
             }
+            val circle = FrameLayout(this)
+            val icon = ImageView(this).apply {
+                setImageResource(iconRes)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+            }
+            circle.addView(
+                icon,
+                FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER)
+            )
+            val lbl = TextView(this).apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                gravity = Gravity.CENTER
+                maxLines = 1
+            }
+            col.addView(
+                circle,
+                LinearLayout.LayoutParams(dp(48), dp(48)).apply { bottomMargin = dp(6) }
+            )
+            col.addView(
+                lbl,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            )
+            actionRef = IconAction(col, circle, icon, lbl)
+            return actionRef
         }
 
-        btnPlayPause = makeControlPill(Color.rgb(34, 197, 94)) {
+        actionPlayPause = makeIconAction(R.drawable.ic_player_pause) {
             togglePlayPause()
         }
-        btnChannels = makeControlPill(Color.rgb(148, 163, 184)) {
+        actionChannels = makeIconAction(R.drawable.ic_player_channels) {
             closeControlsBar()
             openDrawer()
         }
-        btnBuffer = makeControlPill(Color.rgb(34, 197, 94)) {
+        actionFavorite = makeIconAction(R.drawable.ic_player_star_outline) {
+            toggleCurrentChannelFavorite()
+        }
+        actionBuffer = makeIconAction(R.drawable.ic_player_buffer) {
             cycleBufferMode()
         }
 
-        val pills = listOf(btnPlayPause, btnChannels, btnBuffer)
-        pills.forEachIndexed { idx, pill ->
+        val allActions = listOf(actionPlayPause, actionChannels, actionFavorite, actionBuffer)
+        allActions.forEachIndexed { idx, act ->
             val lp = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply {
-                if (idx < pills.lastIndex) rightMargin = dp(8)
+                if (idx < allActions.lastIndex) rightMargin = dp(18)
             }
-            pillsRow.addView(pill, lp)
+            actionsRow.addView(act.container, lp)
         }
         controlsBar.addView(
-            pillsRow,
+            actionsRow,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         )
         root.addView(
@@ -555,6 +609,13 @@ class PlayerActivity : ComponentActivity() {
 
         val prefs = getSharedPreferences("player_prefs", Context.MODE_PRIVATE)
         bufferMode = prefs.getInt("buffer_mode", 1).coerceIn(0, 2)
+        lifecycleScope.launch {
+            val savedFavs = runCatching { PlaylistRepository(this@PlayerActivity).getFavoriteChannels() }
+                .getOrDefault(emptySet())
+            favoriteChannelIds.clear()
+            favoriteChannelIds.addAll(savedFavs)
+            updateControlsUi()
+        }
         updateCurrentChannelLogos()
         updateControlsUi()
         buildAndStartPlayer(activeUrl)
@@ -567,6 +628,27 @@ class PlayerActivity : ComponentActivity() {
         val nameTv: TextView,
         val liveDot: TextView
     )
+
+    private fun isCurrentChannelFavorite(): Boolean =
+        currentId.isNotBlank() && currentId in favoriteChannelIds
+
+    private fun toggleCurrentChannelFavorite() {
+        val chId = currentId.ifBlank { return }
+        if (chId in favoriteChannelIds) {
+            favoriteChannelIds.remove(chId)
+        } else {
+            favoriteChannelIds.add(chId)
+        }
+        val cb = onFavoriteChannelToggled
+        if (cb != null) {
+            cb(chId)
+        } else {
+            lifecycleScope.launch {
+                runCatching { PlaylistRepository(this@PlayerActivity).toggleFavoriteChannel(chId) }
+            }
+        }
+        updateControlsUi()
+    }
 
     private fun updateCurrentChannelLogos() {
         val logo = channelLogo.trim()
@@ -586,35 +668,37 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
-    private fun buildPillDrawable(
-        density: Float,
-        focused: Boolean,
-        active: Boolean,
-        accentColor: Int
-    ): GradientDrawable {
-        return GradientDrawable().apply {
-            cornerRadius = 22f * density
-            val bg = when {
-                focused -> Color.argb(95, 255, 255, 255) // frosted white glass focus (TiviMate style)
-                active -> Color.argb(72, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
-                else -> Color.argb(38, 255, 255, 255) // subtle translucent pill
-            }
-            setColor(bg)
-            val strokeW = ((if (focused) 2.2f else 1.0f) * density).toInt()
-            val strokeC = when {
-                focused -> Color.WHITE
-                active -> accentColor
-                else -> Color.argb(70, 255, 255, 255)
-            }
-            setStroke(strokeW, strokeC)
-        }
-    }
+    private fun refreshActionVisual(action: IconAction, density: Float = resources.displayMetrics.density) {
+        val focused = action.container.isFocused
+        val isFavHighlight = action === actionFavorite && isCurrentChannelFavorite()
 
-    private fun refreshPillVisual(pill: TextView, density: Float = resources.displayMetrics.density) {
-        val accent = (pill.tag as? Int) ?: Color.rgb(34, 197, 94)
-        val active = (pill === btnBuffer && bufferMode != 1) ||
-            (pill === btnPlayPause && userPaused)
-        pill.background = buildPillDrawable(density, pill.isFocused, active, accent)
+        action.circle.background = if (focused) {
+            GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.rgb(236, 239, 243)) // Crisp TiviMate off-white circular focus halo
+            }
+        } else {
+            null
+        }
+
+        val iconTint = when {
+            focused && isFavHighlight -> Color.rgb(202, 138, 4) // Rich gold star inside white circle
+            focused -> Color.rgb(15, 18, 24)                    // Dark obsidian icon inside white circle
+            isFavHighlight -> Color.rgb(250, 204, 21)           // Gold star when favorited
+            else -> Color.argb(210, 214, 220, 228)              // Clean muted silver icon
+        }
+        action.icon.setColorFilter(iconTint)
+
+        action.label.setTextColor(
+            when {
+                focused -> Color.WHITE
+                isFavHighlight -> Color.rgb(250, 204, 21)
+                else -> Color.argb(175, 186, 194, 206)
+            }
+        )
+        action.label.typeface = if (focused) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        action.container.scaleX = if (focused) 1.05f else 1f
+        action.container.scaleY = if (focused) 1.05f else 1f
     }
 
     private fun bufferShortLabel(): String = when (bufferMode) {
@@ -628,7 +712,6 @@ class PlayerActivity : ComponentActivity() {
         barChannelTitle.text = "$channelName$pos"
         val metaParts = buildList {
             if (streamSpecBadge.isNotBlank()) add(streamSpecBadge)
-            add("Buffer: ${bufferShortLabel()}")
             add("UP/DOWN: Zap • BACK: Hide")
         }
         barMetaText.text = metaParts.joinToString("  •  ")
@@ -642,13 +725,25 @@ class PlayerActivity : ComponentActivity() {
         }
         infoToastHint.text = "OK: Controls  •  LEFT: Channels  •  UP/DOWN: Switch"
 
-        btnPlayPause.text = if (userPaused) "Play" else "Pause"
-        btnChannels.text = "Channels (${channelNames.size})"
-        btnBuffer.text = "Buffer: ${bufferShortLabel()}"
+        actionPlayPause.icon.setImageResource(
+            if (userPaused) R.drawable.ic_player_play else R.drawable.ic_player_pause
+        )
+        actionPlayPause.label.text = if (userPaused) "Play" else "Pause"
+
+        actionChannels.label.text = "Channels (${channelNames.size})"
+
+        val fav = isCurrentChannelFavorite()
+        actionFavorite.icon.setImageResource(
+            if (fav) R.drawable.ic_player_star_filled else R.drawable.ic_player_star_outline
+        )
+        actionFavorite.label.text = if (fav) "Remove Favorite" else "Add to Favorites"
+        actionFavorite.container.visibility = if (currentId.isNotBlank()) View.VISIBLE else View.GONE
+
+        actionBuffer.label.text = bufferShortLabel()
 
         val density = resources.displayMetrics.density
-        listOf(btnPlayPause, btnChannels, btnBuffer).forEach {
-            refreshPillVisual(it, density)
+        listOf(actionPlayPause, actionChannels, actionFavorite, actionBuffer).forEach {
+            refreshActionVisual(it, density)
         }
     }
 
@@ -684,7 +779,7 @@ class PlayerActivity : ComponentActivity() {
         infoToastBar.visibility = View.GONE
         updateControlsUi()
         controlsBar.visibility = View.VISIBLE
-        btnPlayPause.requestFocus()
+        actionPlayPause.container.requestFocus()
         scheduleHideControls()
     }
 
@@ -844,6 +939,7 @@ class PlayerActivity : ComponentActivity() {
     private fun jumpToChannel(index: Int) {
         if (channelUrls.isEmpty()) return
         currentIndex = index.coerceIn(0, channelUrls.size - 1)
+        currentId = channelIds.getOrElse(currentIndex) { "" }
         currentUrl = channelUrls[currentIndex]
         activeUrl = currentUrl
         channelName = channelNames.getOrElse(currentIndex) { "Channel ${currentIndex + 1}" }
@@ -950,7 +1046,7 @@ class PlayerActivity : ComponentActivity() {
                 return true
             }
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                rebufferStream("Re-buffering stream...")
+                rebufferStream()
                 showInfoToastBriefly()
                 return true
             }

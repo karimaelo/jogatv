@@ -195,6 +195,12 @@ fun SoccerTvApp(viewModel: MainViewModel) {
     val context = LocalContext.current
     var splashAnimDone by remember { mutableStateOf(false) }
 
+    LaunchedEffect(viewModel) {
+        PlayerActivity.onFavoriteChannelToggled = { chId ->
+            viewModel.toggleFavoriteChannel(chId)
+        }
+    }
+
     val showSplash = state.isInitializing || !splashAnimDone
     if (showSplash) {
         JogaSplashScreen(
