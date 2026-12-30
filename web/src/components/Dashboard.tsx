@@ -118,35 +118,28 @@ export function Dashboard({
   const [visibleLimit, setVisibleLimit] = useState(80);
   const [orderedFavs, setOrderedFavs] = useState<string[]>(profile.favoriteChannels);
   const [draggingId, setDraggingId] = useState<string | null>(null);
-  const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<{ id: string; side: "before" | "after" } | null>(null);
 
   useEffect(() => {
-    if (!draggingId) {
-      setOrderedFavs(profile.favoriteChannels);
-    }
-  }, [profile.favoriteChannels, draggingId]);
+    setOrderedFavs(profile.favoriteChannels);
+  }, [profile.favoriteChannels]);
 
-  const moveFavoriteInPreview = (fromId: string, toId: string) => {
-    if (fromId === toId) return;
-    setOrderedFavs((prev) => {
-      const fromIdx = prev.indexOf(fromId);
-      const toIdx = prev.indexOf(toId);
-      if (fromIdx < 0 || toIdx < 0) return prev;
-      const next = [...prev];
-      const [moved] = next.splice(fromIdx, 1);
-      next.splice(toIdx, 0, moved);
-      return next;
-    });
-  };
-
-  const commitFavoriteOrder = () => {
-    const changed =
-      orderedFavs.length === profile.favoriteChannels.length &&
-      orderedFavs.some((id, idx) => id !== profile.favoriteChannels[idx]);
+  const handleDropOnTarget = (targetId: string, side: "before" | "after") => {
+    const fromId = draggingId;
     setDraggingId(null);
-    setDragOverId(null);
+    setDropTarget(null);
+    if (!fromId || fromId === targetId) return;
+
+    const next = orderedFavs.filter((id) => id !== fromId);
+    const targetIdx = next.indexOf(targetId);
+    if (targetIdx < 0) return;
+    const insertIdx = side === "after" ? targetIdx + 1 : targetIdx;
+    next.splice(insertIdx, 0, fromId);
+
+    const changed = next.some((id, idx) => id !== orderedFavs[idx]);
     if (changed) {
-      onSaveProfile({ ...profile, favoriteChannels: orderedFavs }, "Updated favorite channel order.");
+      setOrderedFavs(next);
+      onSaveProfile({ ...profile, favoriteChannels: next }, "Updated favorite channel order.");
     }
   };
 
@@ -556,22 +549,31 @@ export function Dashboard({
             )}
           </div>
 
-          <div className="mt-3 flex flex-wrap gap-2">
+          <div
+            className="mt-3 flex flex-wrap gap-2.5"
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                setDropTarget(null);
+              }
+            }}
+          >
             {orderedFavs.length === 0 ? (
               <span className="text-xs text-[#8d908a]">No favorite channels yet — star any channel below.</span>
             ) : (
               orderedFavs.map((chId, index) => {
                 const label = profile.favoriteChannelNames?.[chId] || chId;
                 const isDragging = draggingId === chId;
-                const isOver = dragOverId === chId && draggingId !== chId;
+                const showBeforeBar = dropTarget?.id === chId && dropTarget.side === "before" && !isDragging;
+                const showAfterBar = dropTarget?.id === chId && dropTarget.side === "after" && !isDragging;
                 return (
                   <motion.div
                     key={chId}
-                    layout
-                    transition={{ type: "spring", stiffness: 460, damping: 32 }}
+                    layout={!draggingId}
+                    transition={{ type: "spring", stiffness: 460, damping: 34 }}
                     draggable
                     onDragStart={(e) => {
                       setDraggingId(chId);
+                      setDropTarget(null);
                       const dt = (e as unknown as DragEvent).dataTransfer;
                       if (dt) {
                         dt.effectAllowed = "move";
@@ -580,26 +582,48 @@ export function Dashboard({
                     }}
                     onDragOver={(e) => {
                       e.preventDefault();
-                      setDragOverId(chId);
-                      if (draggingId && draggingId !== chId) {
-                        moveFavoriteInPreview(draggingId, chId);
+                      if (!draggingId || draggingId === chId) {
+                        setDropTarget(null);
+                        return;
+                      }
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const side = e.clientX < rect.left + rect.width / 2 ? "before" : "after";
+                      if (dropTarget?.id !== chId || dropTarget.side !== side) {
+                        setDropTarget({ id: chId, side });
                       }
                     }}
                     onDrop={(e) => {
                       e.preventDefault();
-                      commitFavoriteOrder();
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const side = e.clientX < rect.left + rect.width / 2 ? "before" : "after";
+                      handleDropOnTarget(chId, side);
                     }}
-                    onDragEnd={commitFavoriteOrder}
+                    onDragEnd={() => {
+                      setDraggingId(null);
+                      setDropTarget(null);
+                    }}
                     className={cn(
-                      "inline-flex select-none items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-shadow",
+                      "relative inline-flex select-none items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors",
                       "cursor-grab active:cursor-grabbing",
                       isDragging
-                        ? "scale-105 border-[#9dff3a] bg-[#9dff3a]/20 text-[#ecede8] opacity-75 shadow-[0_0_0_3px_rgba(157,255,58,0.25)]"
-                        : isOver
-                          ? "border-[#9dff3a] bg-amber-400/20 text-amber-100"
+                        ? "border-dashed border-[#9dff3a]/70 bg-[#9dff3a]/10 text-[#8d908a] opacity-45"
+                        : showBeforeBar || showAfterBar
+                          ? "border-[#9dff3a]/70 bg-amber-400/18 text-amber-100"
                           : "border-amber-400/50 bg-amber-400/10 text-amber-200 hover:border-amber-300 hover:bg-amber-400/18",
                     )}
                   >
+                    {showBeforeBar && (
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute -left-[7px] top-1 bottom-1 w-[3px] rounded-full bg-[#9dff3a] shadow-[0_0_8px_#9dff3a]"
+                      />
+                    )}
+                    {showAfterBar && (
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute -right-[7px] top-1 bottom-1 w-[3px] rounded-full bg-[#9dff3a] shadow-[0_0_8px_#9dff3a]"
+                      />
+                    )}
                     <GripVertical className="size-3.5 shrink-0 text-amber-300/70" />
                     <span className="rounded-full bg-amber-400/20 px-1.5 py-0.2 text-[10px] font-bold text-amber-300">
                       {index + 1}
