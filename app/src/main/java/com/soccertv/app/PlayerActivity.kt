@@ -37,7 +37,6 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.load
 
@@ -56,7 +55,6 @@ class PlayerActivity : ComponentActivity() {
     private var triedHlsFallback = false
     private var userPaused = false
     private var bufferMode = 1 // 0 = Fast (3s), 1 = Balanced (8s, default), 2 = Large (15s)
-    private var aspectMode = 0 // 0 = Fit, 1 = Fill, 2 = Zoom
     private var autoRetryCount = 0
     private var streamSpecBadge: String = ""
 
@@ -77,8 +75,6 @@ class PlayerActivity : ComponentActivity() {
     private lateinit var btnPlayPause: TextView
     private lateinit var btnChannels: TextView
     private lateinit var btnBuffer: TextView
-    private lateinit var btnAspect: TextView
-    private lateinit var btnReload: TextView
 
     // TiviMate-inspired translucent left channel drawer (opened on LEFT or Channels button)
     private lateinit var channelDrawer: LinearLayout
@@ -359,15 +355,8 @@ class PlayerActivity : ComponentActivity() {
         btnBuffer = makeControlPill(Color.rgb(34, 197, 94)) {
             cycleBufferMode()
         }
-        btnAspect = makeControlPill(Color.rgb(168, 85, 247)) {
-            cycleAspectMode()
-        }
-        btnReload = makeControlPill(Color.rgb(148, 163, 184)) {
-            rebufferStream("Reloading stream...")
-            closeControlsBar()
-        }
 
-        val pills = listOf(btnPlayPause, btnChannels, btnBuffer, btnAspect, btnReload)
+        val pills = listOf(btnPlayPause, btnChannels, btnBuffer)
         pills.forEachIndexed { idx, pill ->
             val lp = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -566,8 +555,6 @@ class PlayerActivity : ComponentActivity() {
 
         val prefs = getSharedPreferences("player_prefs", Context.MODE_PRIVATE)
         bufferMode = prefs.getInt("buffer_mode", 1).coerceIn(0, 2)
-        aspectMode = prefs.getInt("aspect_mode", 0).coerceIn(0, 2)
-        applyAspectMode()
         updateCurrentChannelLogos()
         updateControlsUi()
         buildAndStartPlayer(activeUrl)
@@ -599,31 +586,6 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
-    @OptIn(UnstableApi::class)
-    private fun applyAspectMode() {
-        playerView.resizeMode = when (aspectMode) {
-            1 -> AspectRatioFrameLayout.RESIZE_MODE_FILL
-            2 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-            else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-        }
-    }
-
-    private fun aspectLabel(): String = when (aspectMode) {
-        1 -> "Fill"
-        2 -> "Zoom"
-        else -> "Fit"
-    }
-
-    private fun cycleAspectMode() {
-        aspectMode = (aspectMode + 1) % 3
-        getSharedPreferences("player_prefs", Context.MODE_PRIVATE)
-            .edit()
-            .putInt("aspect_mode", aspectMode)
-            .apply()
-        applyAspectMode()
-        updateControlsUi()
-    }
-
     private fun buildPillDrawable(
         density: Float,
         focused: Boolean,
@@ -651,7 +613,6 @@ class PlayerActivity : ComponentActivity() {
     private fun refreshPillVisual(pill: TextView, density: Float = resources.displayMetrics.density) {
         val accent = (pill.tag as? Int) ?: Color.rgb(34, 197, 94)
         val active = (pill === btnBuffer && bufferMode != 1) ||
-            (pill === btnAspect && aspectMode != 0) ||
             (pill === btnPlayPause && userPaused)
         pill.background = buildPillDrawable(density, pill.isFocused, active, accent)
     }
@@ -684,11 +645,9 @@ class PlayerActivity : ComponentActivity() {
         btnPlayPause.text = if (userPaused) "Play" else "Pause"
         btnChannels.text = "Channels (${channelNames.size})"
         btnBuffer.text = "Buffer: ${bufferShortLabel()}"
-        btnAspect.text = "Aspect: ${aspectLabel()}"
-        btnReload.text = "Reload"
 
         val density = resources.displayMetrics.density
-        listOf(btnPlayPause, btnChannels, btnBuffer, btnAspect, btnReload).forEach {
+        listOf(btnPlayPause, btnChannels, btnBuffer).forEach {
             refreshPillVisual(it, density)
         }
     }
