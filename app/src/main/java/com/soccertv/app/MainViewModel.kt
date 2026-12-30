@@ -381,15 +381,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         for (m in liveLeagueMatches) {
             val hs = m.homeScore.toIntOrNull() ?: 0
             val ascr = m.awayScore.toIntOrNull() ?: 0
+            val scoreStr = "$hs - $ascr"
             val homeDelta = when {
-                hs > ascr -> LiveDelta(3, hs - ascr, 1, 0, 0, "$hs-$ascr")
-                hs < ascr -> LiveDelta(0, hs - ascr, 0, 0, 1, "$hs-$ascr")
-                else -> LiveDelta(1, 0, 0, 1, 0, "$hs-$ascr")
+                hs > ascr -> LiveDelta(3, hs - ascr, 1, 0, 0, scoreStr)
+                hs < ascr -> LiveDelta(0, hs - ascr, 0, 0, 1, scoreStr)
+                else -> LiveDelta(1, 0, 0, 1, 0, scoreStr)
             }
             val awayDelta = when {
-                ascr > hs -> LiveDelta(3, ascr - hs, 1, 0, 0, "$ascr-$hs")
-                ascr < hs -> LiveDelta(0, ascr - hs, 0, 0, 1, "$ascr-$hs")
-                else -> LiveDelta(1, 0, 0, 1, 0, "$ascr-$hs")
+                ascr > hs -> LiveDelta(3, ascr - hs, 1, 0, 0, scoreStr)
+                ascr < hs -> LiveDelta(0, ascr - hs, 0, 0, 1, scoreStr)
+                else -> LiveDelta(1, 0, 0, 1, 0, scoreStr)
             }
             liveByTeam[m.homeTeam.lowercase()] = homeDelta
             if (m.homeKey.isNotBlank()) liveByTeam[m.homeKey.lowercase()] = homeDelta

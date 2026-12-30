@@ -2954,6 +2954,9 @@ fun StandingsTableView(
                     Spacer(Modifier.width(7.dp))
                     Text("#", color = MutedText, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(28.dp))
                     Text("TEAM", color = MutedText, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    if (standings.hasLiveOverlay) {
+                        Spacer(Modifier.width(56.dp))
+                    }
                     Text("P", color = MutedText, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(42.dp))
                     Text("W", color = MutedText, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(38.dp))
                     Text("D", color = MutedText, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(38.dp))
@@ -3041,22 +3044,36 @@ fun StandingsTableView(
                                             modifier = Modifier.size(13.dp)
                                         )
                                     }
-                                    if (row.isLive) {
-                                        Spacer(Modifier.width(8.dp))
-                                        val liveTint = when (row.liveDeltaPoints) {
-                                            3 -> AccentGreen
-                                            1 -> Color(0xFFF59E0B)
-                                            else -> LiveRed
+                                }
+                                if (standings.hasLiveOverlay) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(56.dp)
+                                            .padding(end = 10.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (row.isLive) {
+                                            val liveBg = when (row.liveDeltaPoints) {
+                                                3 -> Color(0xFF159A53) // Winning (solid green)
+                                                1 -> Color(0xFF7D8590) // Draw (solid gray)
+                                                else -> Color(0xFFD93025) // Losing (solid red)
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(44.dp)
+                                                    .background(liveBg, RoundedCornerShape(6.dp))
+                                                    .padding(vertical = 2.5.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = row.liveScoreText,
+                                                    color = Color.White,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1
+                                                )
+                                            }
                                         }
-                                        Text(
-                                            text = "LIVE ${row.liveScoreText}",
-                                            color = liveTint,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier
-                                                .background(liveTint.copy(alpha = 0.16f), RoundedCornerShape(6.dp))
-                                                .padding(horizontal = 6.dp, vertical = 1.5.dp)
-                                        )
                                     }
                                 }
                                 Text(
