@@ -323,11 +323,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun favoriteLeagueCodes(favLeagues: Set<String> = _uiState.value.favoriteLeagues): Set<String> {
+        return favLeagues.mapNotNull { fav -> scheduleRepo.resolveEspnLeagueCode("", fav) }.toSet()
+    }
+
+    fun isFavoriteLeagueCode(code: String, favLeagues: Set<String> = _uiState.value.favoriteLeagues): Boolean {
+        val resolved = scheduleRepo.resolveEspnLeagueCode(code, code) ?: code
+        return resolved in favoriteLeagueCodes(favLeagues)
+    }
+
+    fun toggleFavoriteLeagueByCode(code: String, canonicalName: String) {
+        val existingMatch = _uiState.value.favoriteLeagues.firstOrNull { fav ->
+            fav.equals(canonicalName, ignoreCase = true) ||
+                scheduleRepo.resolveEspnLeagueCode("", fav) == code
+        }
+        toggleFavoriteLeague(existingMatch ?: canonicalName)
+    }
+
     fun selectTab(tab: AppTab) {
         _uiState.update { it.copy(selectedTab = tab, statusMessage = null) }
         if (tab == AppTab.TABLES && _uiState.value.leagueStandings == null && !_uiState.value.isLoadingStandings) {
-            val preferredCode = _uiState.value.favoriteLeagues
-                .firstNotNullOfOrNull { fav -> scheduleRepo.resolveEspnLeagueCode("", fav) }
+            val favCodes = favoriteLeagueCodes(_uiState.value.favoriteLeagues)
+            val preferredCode = standingsLeagues.firstOrNull { it.code in favCodes }?.code
                 ?: _uiState.value.selectedTableLeagueCode
             loadLeagueStandings(preferredCode)
         }

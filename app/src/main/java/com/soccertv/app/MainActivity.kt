@@ -353,6 +353,8 @@ fun SoccerTvApp(viewModel: MainViewModel) {
             allChannels = state.channels,
             favoriteTeams = state.favoriteTeams,
             favoriteChannels = state.favoriteChannels,
+            isLeagueFavorite = state.selectedMatch!!.leagueName in state.favoriteLeagues ||
+                viewModel.isFavoriteLeagueCode(state.selectedMatch!!.leagueCode, state.favoriteLeagues),
             onToggleFavorite = { viewModel.toggleFavoriteTeam(it) },
             onToggleFavoriteChannel = { viewModel.toggleFavoriteChannel(it) },
             onLoadLineups = { viewModel.loadLineups(state.selectedMatch!!) },
@@ -444,11 +446,13 @@ fun SoccerTvApp(viewModel: MainViewModel) {
                 AppTab.TABLES -> TablesScreen(
                     leagues = viewModel.standingsLeagues,
                     favoriteLeagues = state.favoriteLeagues,
+                    favoriteLeagueCodes = viewModel.favoriteLeagueCodes(state.favoriteLeagues),
                     favoriteTeams = state.favoriteTeams,
                     selectedLeagueCode = state.selectedTableLeagueCode,
                     standings = state.leagueStandings,
                     isLoading = state.isLoadingStandings,
                     onSelectLeague = { viewModel.loadLeagueStandings(it) },
+                    onToggleFavoriteLeague = { code, name -> viewModel.toggleFavoriteLeagueByCode(code, name) },
                     onRefresh = { viewModel.loadLeagueStandings(state.selectedTableLeagueCode, forceRefresh = true) }
                 )
                 AppTab.CHANNELS -> AllChannelsScreen(
@@ -1277,6 +1281,7 @@ fun LeagueMenuOptionRow(
     logoUrl: String,
     count: Int?,
     selected: Boolean,
+    isFavorite: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -1332,8 +1337,18 @@ fun LeagueMenuOptionRow(
                     fontSize = 14.sp,
                     fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
+                if (isFavorite) {
+                    Spacer(Modifier.width(6.dp))
+                    Icon(
+                        imageVector = Icons.Default.Star,
+                        contentDescription = "Favorite",
+                        tint = GoldStar,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
             }
             if (count != null) {
                 Spacer(Modifier.width(8.dp))
@@ -1905,6 +1920,7 @@ fun MatchDetailScreen(
     allChannels: List<Channel>,
     favoriteTeams: Set<String>,
     favoriteChannels: Set<String>,
+    isLeagueFavorite: Boolean = false,
     onToggleFavorite: (String) -> Unit,
     onToggleFavoriteChannel: (String) -> Unit,
     onLoadLineups: () -> Unit,
@@ -2100,6 +2116,7 @@ fun MatchDetailScreen(
                 standings = matchStandings,
                 isLoading = isLoadingStandings,
                 favoriteTeams = favoriteTeams,
+                isLeagueFavorite = isLeagueFavorite,
                 highlightTeams = setOf(match.homeTeam, match.awayTeam, match.homeKey, match.awayKey),
                 modifier = Modifier.fillMaxSize()
             )
@@ -2691,24 +2708,37 @@ fun FavoritesScreen(
 fun TablesScreen(
     leagues: List<SoccerScheduleRepository.LeagueSpec>,
     favoriteLeagues: Set<String>,
+    favoriteLeagueCodes: Set<String>,
     favoriteTeams: Set<String>,
     selectedLeagueCode: String,
     standings: LeagueStandings?,
     isLoading: Boolean,
     onSelectLeague: (String) -> Unit,
+    onToggleFavoriteLeague: (String, String) -> Unit,
     onRefresh: () -> Unit
 ) {
     var showLeaguePicker by remember { mutableStateOf(false) }
-    val orderedLeagues = remember(leagues, favoriteLeagues) {
+    val isSpecFavorite: (SoccerScheduleRepository.LeagueSpec) -> Boolean = { spec ->
+        spec.code in favoriteLeagueCodes || spec.displayName in favoriteLeagues
+    }
+    val orderedLeagues = remember(leagues, favoriteLeagues, favoriteLeagueCodes) {
         leagues.sortedWith(
-            compareByDescending<SoccerScheduleRepository.LeagueSpec> { it.displayName in favoriteLeagues }
+            compareByDescending<SoccerScheduleRepository.LeagueSpec> { isSpecFavorite(it) }
                 .thenBy { leagues.indexOf(it) }
         )
     }
+    val currentSpec = remember(selectedLeagueCode, leagues) {
+        leagues.firstOrNull { it.code == selectedLeagueCode }
+    }
     val currentLeagueTitle = remember(selectedLeagueCode, leagues, standings) {
         standings?.leagueName?.takeIf { it.isNotBlank() }
-            ?: leagues.firstOrNull { it.code == selectedLeagueCode }?.displayName
+            ?: currentSpec?.displayName
             ?: "League Table"
+    }
+    val isCurrentLeagueFav = remember(selectedLeagueCode, favoriteLeagueCodes, favoriteLeagues, currentLeagueTitle) {
+        selectedLeagueCode in favoriteLeagueCodes ||
+            currentLeagueTitle in favoriteLeagues ||
+            (currentSpec != null && currentSpec.displayName in favoriteLeagues)
     }
 
     if (showLeaguePicker) {
@@ -2731,13 +2761,14 @@ fun TablesScreen(
                 ) {
                     items(orderedLeagues.size, key = { orderedLeagues[it].code }) { idx ->
                         val spec = orderedLeagues[idx]
-                        val isFav = spec.displayName in favoriteLeagues
+                        val isFav = isSpecFavorite(spec)
                         val isSel = spec.code == selectedLeagueCode
                         LeagueMenuOptionRow(
-                            label = if (isFav) "${spec.displayName} ★" else spec.displayName,
+                            label = spec.displayName,
                             logoUrl = "",
                             count = null,
                             selected = isSel,
+                            isFavorite = isFav,
                             modifier = if (isSel || idx == 0) Modifier.focusRequester(firstFocus) else Modifier,
                             onClick = {
                                 onSelectLeague(spec.code)
@@ -2767,10 +2798,18 @@ fun TablesScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 FilterChipButton(
-                    label = "$currentLeagueTitle ▾",
+                    label = if (isCurrentLeagueFav) "★ $currentLeagueTitle ▾" else "$currentLeagueTitle ▾",
                     selected = true,
                     icon = Icons.Default.Leaderboard,
                     onClick = { showLeaguePicker = true }
+                )
+                FilterChipButton(
+                    label = if (isCurrentLeagueFav) "★ Favorited" else "☆ Favorite",
+                    selected = isCurrentLeagueFav,
+                    onClick = {
+                        val toggleName = currentSpec?.displayName ?: currentLeagueTitle
+                        onToggleFavoriteLeague(selectedLeagueCode, toggleName)
+                    }
                 )
                 if (standings?.hasLiveOverlay == true) {
                     Row(
@@ -2808,6 +2847,7 @@ fun TablesScreen(
             standings = standings,
             isLoading = isLoading,
             favoriteTeams = favoriteTeams,
+            isLeagueFavorite = isCurrentLeagueFav,
             highlightTeams = emptySet(),
             modifier = Modifier.fillMaxSize()
         )
@@ -2835,6 +2875,7 @@ fun StandingsTableView(
     standings: LeagueStandings?,
     isLoading: Boolean,
     favoriteTeams: Set<String>,
+    isLeagueFavorite: Boolean = false,
     highlightTeams: Set<String> = emptySet(),
     modifier: Modifier = Modifier
 ) {
@@ -2908,13 +2949,21 @@ fun StandingsTableView(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             text = standings.leagueName,
                             color = Color.White,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold
                         )
+                        if (isLeagueFavorite) {
+                            Icon(
+                                imageVector = Icons.Default.Star,
+                                contentDescription = "Favorite League",
+                                tint = GoldStar,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                         if (standings.hasLiveOverlay) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
