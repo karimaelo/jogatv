@@ -419,23 +419,26 @@ fun SoccerTvApp(viewModel: MainViewModel) {
             }
         }
 
-        // Dimmed backdrop when side panel is expanded (StreamFC overlay effect)
+        // Dimmed backdrop when side panel is expanded (translucent overlay)
         if (navExpanded) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .zIndex(1f)
-                    .background(Color.Black.copy(alpha = 0.55f))
+                    .background(Color.Black.copy(alpha = 0.42f))
             )
         }
 
-        // Left Side Navigation Panel (overlays cleanly on top when expanded)
+        // Left Side Navigation Panel (TiviMate-style translucent glass overlay when expanded)
         Column(
             modifier = Modifier
                 .width(railWidth)
                 .fillMaxHeight()
                 .zIndex(2f)
-                .background(Color(0xFF070B14))
+                .background(
+                    if (navExpanded) Color(0xFF070B14).copy(alpha = 0.82f)
+                    else Color(0xFF070B14).copy(alpha = 0.94f)
+                )
                 .onFocusChanged { navExpanded = it.hasFocus }
                 .onPreviewKeyEvent { keyEvent ->
                     if (keyEvent.type == KeyEventType.KeyDown &&

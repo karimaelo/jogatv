@@ -5,9 +5,11 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.TextUtils
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
@@ -15,8 +17,9 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.widget.ArrayAdapter
+import android.widget.BaseAdapter
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.ProgressBar
@@ -27,6 +30,8 @@ import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.effect.RgbMatrix
@@ -34,7 +39,9 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import coil.load
 
 class PlayerActivity : ComponentActivity() {
 
@@ -43,38 +50,47 @@ class PlayerActivity : ComponentActivity() {
     private var currentUrl: String = ""
     private var activeUrl: String = ""
     private var channelName: String = ""
+    private var channelLogo: String = ""
     private var channelUrls: List<String> = emptyList()
     private var channelNames: List<String> = emptyList()
+    private var channelLogos: List<String> = emptyList()
     private var currentIndex: Int = 0
     private var triedHlsFallback = false
     private var userPaused = false
     private var useColorFix = false
     private var bufferMode = 1 // 0 = Fast (3s), 1 = Balanced (8s, default), 2 = Large (15s)
+    private var aspectMode = 0 // 0 = Fit, 1 = Fill, 2 = Zoom
     private var autoRetryCount = 0
+    private var streamSpecBadge: String = ""
 
     private lateinit var bufferingOverlay: LinearLayout
+    private lateinit var bufferLogoView: ImageView
     private lateinit var titleText: TextView
     private lateinit var statusText: TextView
 
-    // Brief non-interactive info strip (shown on channel zap)
+    // Translucent non-interactive info strip (shown briefly on channel zap)
     private lateinit var infoToastBar: LinearLayout
+    private lateinit var infoToastLogo: ImageView
     private lateinit var infoToastTitle: TextView
+    private lateinit var infoToastSpec: TextView
     private lateinit var infoToastHint: TextView
 
-    // Interactive bottom control bar (opened on OK)
+    // TiviMate-inspired translucent bottom control panel (opened on OK)
     private lateinit var controlsBar: LinearLayout
+    private lateinit var barLogoView: ImageView
     private lateinit var barChannelTitle: TextView
     private lateinit var barMetaText: TextView
     private lateinit var btnPlayPause: TextView
     private lateinit var btnChannels: TextView
     private lateinit var btnColorFix: TextView
     private lateinit var btnBuffer: TextView
+    private lateinit var btnAspect: TextView
     private lateinit var btnReload: TextView
 
-    // Clean left-side channel drawer (opened on LEFT or Channels button)
+    // TiviMate-inspired translucent left channel drawer (opened on LEFT or Channels button)
     private lateinit var channelDrawer: LinearLayout
     private lateinit var drawerListView: ListView
-    private var drawerAdapter: ArrayAdapter<String>? = null
+    private var drawerAdapter: BaseAdapter? = null
 
     private val uiHandler = Handler(Looper.getMainLooper())
     private val hideInfoToastRunnable = Runnable {
@@ -96,8 +112,10 @@ class PlayerActivity : ComponentActivity() {
         private const val TAG = "JogaPlayer"
         private const val EXTRA_URL = "extra_url"
         private const val EXTRA_NAME = "extra_name"
+        private const val EXTRA_LOGO = "extra_logo"
         private const val EXTRA_URLS = "extra_urls"
         private const val EXTRA_NAMES = "extra_names"
+        private const val EXTRA_LOGOS = "extra_logos"
         private const val EXTRA_INDEX = "extra_index"
 
         // Exact BT.709 Cb <-> Cr (NV12 <-> NV21) chroma-swap inverse matrix (OpenGL 4x4 column-major).
@@ -130,14 +148,19 @@ class PlayerActivity : ComponentActivity() {
             startIndex: Int = 0
         ) {
             val capped = if (playlist.size > 120) playlist.take(120) else playlist
+            val safeIdx = startIndex.coerceIn(0, maxOf(0, capped.size - 1))
             val urls = ArrayList(capped.map { it.streamUrl })
             val names = ArrayList(capped.map { it.name })
+            val logos = ArrayList(capped.map { it.logoUrl })
+            val initialLogo = capped.getOrNull(safeIdx)?.logoUrl ?: ""
             val intent = Intent(context, PlayerActivity::class.java).apply {
                 putExtra(EXTRA_URL, streamUrl)
                 putExtra(EXTRA_NAME, channelName)
+                putExtra(EXTRA_LOGO, initialLogo)
                 putStringArrayListExtra(EXTRA_URLS, urls)
                 putStringArrayListExtra(EXTRA_NAMES, names)
-                putExtra(EXTRA_INDEX, startIndex.coerceIn(0, maxOf(0, capped.size - 1)))
+                putStringArrayListExtra(EXTRA_LOGOS, logos)
+                putExtra(EXTRA_INDEX, safeIdx)
             }
             context.startActivity(intent)
         }
@@ -151,14 +174,18 @@ class PlayerActivity : ComponentActivity() {
 
         currentUrl = intent.getStringExtra(EXTRA_URL) ?: ""
         channelName = intent.getStringExtra(EXTRA_NAME) ?: "Live Stream"
+        channelLogo = intent.getStringExtra(EXTRA_LOGO) ?: ""
         channelUrls = intent.getStringArrayListExtra(EXTRA_URLS) ?: listOf(currentUrl)
         channelNames = intent.getStringArrayListExtra(EXTRA_NAMES) ?: listOf(channelName)
+        channelLogos = intent.getStringArrayListExtra(EXTRA_LOGOS) ?: List(channelUrls.size) { channelLogo }
         currentIndex = intent.getIntExtra(EXTRA_INDEX, 0).coerceIn(0, maxOf(0, channelUrls.size - 1))
         if (channelUrls.isEmpty()) {
             channelUrls = listOf(currentUrl)
             channelNames = listOf(channelName)
+            channelLogos = listOf(channelLogo)
             currentIndex = 0
         }
+        channelLogo = channelLogos.getOrElse(currentIndex) { channelLogo }
         activeUrl = currentUrl
 
         if (currentUrl.isBlank()) {
@@ -185,16 +212,25 @@ class PlayerActivity : ComponentActivity() {
         }
         root.addView(playerView)
 
-        // Centered Buffering Overlay
+        // Centered Translucent Buffering Card (with channel logo)
         bufferingOverlay = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dp(28), dp(22), dp(28), dp(22))
+            setPadding(dp(28), dp(20), dp(28), dp(20))
             background = GradientDrawable().apply {
-                setColor(Color.argb(215, 15, 23, 42))
-                cornerRadius = 16f * density
-                setStroke(dp(1), Color.argb(140, 34, 197, 94))
+                setColor(Color.argb(188, 10, 16, 28)) // ~74% translucent dark glass
+                cornerRadius = 18f * density
+                setStroke(dp(1), Color.argb(95, 255, 255, 255))
             }
+        }
+        bufferLogoView = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            background = GradientDrawable().apply {
+                setColor(Color.argb(36, 255, 255, 255))
+                cornerRadius = 10f * density
+            }
+            visibility = View.GONE
         }
         val spinner = ProgressBar(this).apply {
             isIndeterminate = true
@@ -206,14 +242,18 @@ class PlayerActivity : ComponentActivity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setPadding(0, dp(12), 0, dp(4))
+            setPadding(0, dp(10), 0, dp(4))
         }
         statusText = TextView(this).apply {
             text = "Connecting to stream..."
-            setTextColor(Color.rgb(148, 163, 184))
+            setTextColor(Color.rgb(186, 198, 214))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             gravity = Gravity.CENTER
         }
+        bufferingOverlay.addView(
+            bufferLogoView,
+            LinearLayout.LayoutParams(dp(76), dp(48)).apply { bottomMargin = dp(10) }
+        )
         bufferingOverlay.addView(spinner)
         bufferingOverlay.addView(titleText)
         bufferingOverlay.addView(statusText)
@@ -226,29 +266,61 @@ class PlayerActivity : ComponentActivity() {
             )
         )
 
-        // Lightweight Non-Interactive Info Strip (shown briefly on channel zap)
+        // TiviMate-Style Translucent Zap Info Strip (shown briefly on channel switch)
         infoToastBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(24), dp(14), dp(24), dp(14))
+            setPadding(dp(26), dp(22), dp(26), dp(18))
             background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.argb(10, 8, 13, 24), Color.argb(225, 8, 13, 24))
+                intArrayOf(
+                    Color.argb(0, 6, 10, 18),
+                    Color.argb(150, 6, 10, 18),
+                    Color.argb(205, 6, 10, 18)
+                )
             )
             visibility = View.GONE
         }
+        infoToastLogo = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(dp(6), dp(4), dp(6), dp(4))
+            background = GradientDrawable().apply {
+                setColor(Color.argb(38, 255, 255, 255))
+                cornerRadius = 10f * density
+                setStroke(dp(1), Color.argb(45, 255, 255, 255))
+            }
+            visibility = View.GONE
+        }
+        val toastTextCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
         infoToastTitle = TextView(this).apply {
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
             typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
         }
+        infoToastSpec = TextView(this).apply {
+            setTextColor(Color.rgb(134, 239, 172))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            visibility = View.GONE
+        }
+        toastTextCol.addView(infoToastTitle)
+        toastTextCol.addView(infoToastSpec)
+
         infoToastHint = TextView(this).apply {
-            setTextColor(Color.rgb(148, 163, 184))
+            setTextColor(Color.argb(200, 226, 232, 240))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             gravity = Gravity.END
         }
         infoToastBar.addView(
-            infoToastTitle,
+            infoToastLogo,
+            LinearLayout.LayoutParams(dp(58), dp(38)).apply { rightMargin = dp(14) }
+        )
+        infoToastBar.addView(
+            toastTextCol,
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         )
         infoToastBar.addView(
@@ -264,13 +336,17 @@ class PlayerActivity : ComponentActivity() {
             )
         )
 
-        // Interactive Bottom Control Bar (opened on OK button)
+        // TiviMate-Style Translucent Bottom Control Panel (opened on OK button)
         controlsBar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(28), dp(18), dp(28), dp(22))
+            setPadding(dp(28), dp(26), dp(28), dp(22))
             background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.argb(215, 10, 15, 28), Color.argb(245, 7, 11, 20))
+                intArrayOf(
+                    Color.argb(0, 6, 10, 18),
+                    Color.argb(165, 8, 13, 24),
+                    Color.argb(215, 7, 11, 20) // ~84% at bottom edge, fading smoothly into live video
+                )
             )
             visibility = View.GONE
         }
@@ -279,23 +355,40 @@ class PlayerActivity : ComponentActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
+        barLogoView = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(dp(6), dp(4), dp(6), dp(4))
+            background = GradientDrawable().apply {
+                setColor(Color.argb(40, 255, 255, 255))
+                cornerRadius = 10f * density
+                setStroke(dp(1), Color.argb(55, 255, 255, 255))
+            }
+            visibility = View.GONE
+        }
+        val barTitleCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
         barChannelTitle = TextView(this).apply {
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
             typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
         }
         barMetaText = TextView(this).apply {
-            setTextColor(Color.rgb(148, 163, 184))
+            setTextColor(Color.argb(215, 203, 213, 225))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            gravity = Gravity.END
         }
+        barTitleCol.addView(barChannelTitle)
+        barTitleCol.addView(barMetaText)
+
         headerRow.addView(
-            barChannelTitle,
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            barLogoView,
+            LinearLayout.LayoutParams(dp(64), dp(42)).apply { rightMargin = dp(14) }
         )
         headerRow.addView(
-            barMetaText,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            barTitleCol,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         )
         controlsBar.addView(
             headerRow,
@@ -310,14 +403,14 @@ class PlayerActivity : ComponentActivity() {
         }
 
         fun makeControlPill(accentColor: Int, onClickAction: () -> Unit): TextView {
-            val pill = TextView(this).apply {
+            return TextView(this).apply {
                 setTextColor(Color.WHITE)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
                 isFocusable = true
                 isClickable = true
-                setPadding(dp(18), dp(10), dp(18), dp(10))
+                setPadding(dp(16), dp(9), dp(16), dp(9))
                 tag = accentColor
                 background = buildPillDrawable(density, focused = false, active = false, accentColor = accentColor)
                 setOnClickListener {
@@ -329,7 +422,6 @@ class PlayerActivity : ComponentActivity() {
                     refreshPillVisual(v as TextView, density)
                 }
             }
-            return pill
         }
 
         btnPlayPause = makeControlPill(Color.rgb(34, 197, 94)) {
@@ -345,18 +437,21 @@ class PlayerActivity : ComponentActivity() {
         btnBuffer = makeControlPill(Color.rgb(34, 197, 94)) {
             cycleBufferMode()
         }
+        btnAspect = makeControlPill(Color.rgb(168, 85, 247)) {
+            cycleAspectMode()
+        }
         btnReload = makeControlPill(Color.rgb(148, 163, 184)) {
             rebufferStream("Reloading stream...")
             closeControlsBar()
         }
 
-        val pills = listOf(btnPlayPause, btnChannels, btnColorFix, btnBuffer, btnReload)
+        val pills = listOf(btnPlayPause, btnChannels, btnColorFix, btnBuffer, btnAspect, btnReload)
         pills.forEachIndexed { idx, pill ->
             val lp = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply {
-                if (idx < pills.lastIndex) rightMargin = dp(10)
+                if (idx < pills.lastIndex) rightMargin = dp(8)
             }
             pillsRow.addView(pill, lp)
         }
@@ -373,14 +468,19 @@ class PlayerActivity : ComponentActivity() {
             )
         )
 
-        // Clean Left-side Channel Drawer Overlay (opened with DPAD_LEFT — channels only)
-        val drawerWidthPx = dp(340)
+        // TiviMate-Style Translucent Left Channel Drawer (overlay mode — video visible behind)
+        val drawerWidthPx = dp(370)
         channelDrawer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(24), dp(16), dp(24))
-            background = GradientDrawable().apply {
-                setColor(Color.argb(238, 11, 17, 32))
-            }
+            setPadding(dp(18), dp(22), dp(14), dp(20))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(
+                    Color.argb(208, 7, 11, 20), // ~81% on far left
+                    Color.argb(176, 9, 14, 26), // ~69% across list (matches TiviMate #B3000000 overlay)
+                    Color.argb(135, 9, 14, 26)  // soft translucent edge melting into live video
+                )
+            )
             visibility = View.GONE
         }
         val drawerHeader = TextView(this).apply {
@@ -388,7 +488,7 @@ class PlayerActivity : ComponentActivity() {
             setTextColor(Color.rgb(34, 197, 94))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(8), 0, dp(8), dp(12))
+            setPadding(dp(10), 0, dp(10), dp(12))
         }
         channelDrawer.addView(drawerHeader)
 
@@ -398,21 +498,152 @@ class PlayerActivity : ComponentActivity() {
             isFocusable = true
             isFocusableInTouchMode = true
             choiceMode = ListView.CHOICE_MODE_SINGLE
+            selector = StateListDrawable().apply {
+                addState(
+                    intArrayOf(android.R.attr.state_focused),
+                    GradientDrawable().apply {
+                        setColor(Color.argb(56, 255, 255, 255))
+                        cornerRadius = 12f * density
+                        setStroke(dp(2), Color.argb(220, 56, 189, 248))
+                    }
+                )
+                addState(
+                    intArrayOf(android.R.attr.state_selected),
+                    GradientDrawable().apply {
+                        setColor(Color.argb(50, 255, 255, 255))
+                        cornerRadius = 12f * density
+                        setStroke(dp(2), Color.argb(210, 56, 189, 248))
+                    }
+                )
+                addState(intArrayOf(), GradientDrawable().apply { setColor(Color.TRANSPARENT) })
+            }
         }
-        val adapter = object : ArrayAdapter<String>(
-            this,
-            android.R.layout.simple_list_item_1,
-            channelNames
-        ) {
+
+        val adapter = object : BaseAdapter() {
+            override fun getCount(): Int = channelNames.size
+            override fun getItem(position: Int): Any = channelNames[position]
+            override fun getItemId(position: Int): Long = position.toLong()
+
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                val tv = super.getView(position, convertView, parent) as TextView
+                val row: LinearLayout
+                val logoImg: ImageView
+                val fallbackTv: TextView
+                val nameTv: TextView
+                val liveDot: TextView
+
+                if (convertView is LinearLayout && convertView.tag is RowHolder) {
+                    row = convertView
+                    val h = convertView.tag as RowHolder
+                    logoImg = h.logoImg
+                    fallbackTv = h.fallbackTv
+                    nameTv = h.nameTv
+                    liveDot = h.liveDot
+                } else {
+                    row = LinearLayout(this@PlayerActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(dp(10), dp(8), dp(12), dp(8))
+                    }
+                    val logoBox = FrameLayout(this@PlayerActivity).apply {
+                        background = GradientDrawable().apply {
+                            setColor(Color.argb(34, 255, 255, 255))
+                            cornerRadius = 8f * density
+                        }
+                    }
+                    logoImg = ImageView(this@PlayerActivity).apply {
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                        setPadding(dp(4), dp(3), dp(4), dp(3))
+                    }
+                    fallbackTv = TextView(this@PlayerActivity).apply {
+                        text = "TV"
+                        setTextColor(Color.argb(170, 203, 213, 225))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                        typeface = Typeface.DEFAULT_BOLD
+                        gravity = Gravity.CENTER
+                    }
+                    logoBox.addView(
+                        fallbackTv,
+                        FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                    )
+                    logoBox.addView(
+                        logoImg,
+                        FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                    )
+
+                    nameTv = TextView(this@PlayerActivity).apply {
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    }
+                    liveDot = TextView(this@PlayerActivity).apply {
+                        text = "▶"
+                        setTextColor(Color.rgb(34, 197, 94))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                        typeface = Typeface.DEFAULT_BOLD
+                    }
+
+                    row.addView(
+                        logoBox,
+                        LinearLayout.LayoutParams(dp(44), dp(30)).apply { rightMargin = dp(10) }
+                    )
+                    row.addView(
+                        nameTv,
+                        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    )
+                    row.addView(
+                        liveDot,
+                        LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { leftMargin = dp(6) }
+                    )
+                    row.tag = RowHolder(logoImg, fallbackTv, nameTv, liveDot)
+                }
+
                 val isCurrent = position == currentIndex
-                tv.text = if (isCurrent) "▶  ${channelNames[position]}" else channelNames[position]
-                tv.setTextColor(if (isCurrent) Color.rgb(34, 197, 94) else Color.WHITE)
-                tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-                tv.setPadding(dp(12), dp(11), dp(12), dp(11))
-                tv.maxLines = 1
-                return tv
+                val chName = channelNames[position]
+                val logoUrl = channelLogos.getOrNull(position).orEmpty()
+
+                row.background = GradientDrawable().apply {
+                    cornerRadius = 12f * density
+                    if (isCurrent) {
+                        setColor(Color.argb(56, 34, 197, 94))
+                        setStroke(dp(1), Color.argb(155, 34, 197, 94))
+                    } else {
+                        setColor(Color.argb(24, 255, 255, 255))
+                    }
+                }
+                nameTv.text = chName
+                nameTv.setTextColor(if (isCurrent) Color.rgb(134, 239, 172) else Color.WHITE)
+                nameTv.typeface = if (isCurrent) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                liveDot.visibility = if (isCurrent) View.VISIBLE else View.GONE
+
+                if (logoUrl.isNotBlank()) {
+                    fallbackTv.visibility = View.GONE
+                    logoImg.visibility = View.VISIBLE
+                    logoImg.load(logoUrl) {
+                        crossfade(false)
+                        size(128, 96)
+                        listener(
+                            onError = { _, _ ->
+                                logoImg.visibility = View.GONE
+                                fallbackTv.visibility = View.VISIBLE
+                            }
+                        )
+                    }
+                } else {
+                    logoImg.setImageDrawable(null)
+                    logoImg.visibility = View.GONE
+                    fallbackTv.visibility = View.VISIBLE
+                }
+
+                return row
             }
         }
         drawerAdapter = adapter
@@ -441,9 +672,61 @@ class PlayerActivity : ComponentActivity() {
 
         val prefs = getSharedPreferences("player_prefs", Context.MODE_PRIVATE)
         bufferMode = prefs.getInt("buffer_mode", 1).coerceIn(0, 2)
+        aspectMode = prefs.getInt("aspect_mode", 0).coerceIn(0, 2)
         useColorFix = isChannelColorFixEnabled(currentUrl)
+        applyAspectMode()
+        updateCurrentChannelLogos()
         updateControlsUi()
         buildAndStartPlayer(activeUrl)
+    }
+
+    private data class RowHolder(
+        val logoImg: ImageView,
+        val fallbackTv: TextView,
+        val nameTv: TextView,
+        val liveDot: TextView
+    )
+
+    private fun updateCurrentChannelLogos() {
+        val logo = channelLogo.trim()
+        listOf(bufferLogoView, infoToastLogo, barLogoView).forEach { img ->
+            if (logo.isNotBlank()) {
+                img.visibility = View.VISIBLE
+                img.load(logo) {
+                    crossfade(true)
+                    size(160, 110)
+                    listener(onError = { _, _ -> img.visibility = View.GONE })
+                }
+            } else {
+                img.setImageDrawable(null)
+                img.visibility = View.GONE
+            }
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun applyAspectMode() {
+        playerView.resizeMode = when (aspectMode) {
+            1 -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+            2 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+        }
+    }
+
+    private fun aspectLabel(): String = when (aspectMode) {
+        1 -> "Fill"
+        2 -> "Zoom"
+        else -> "Fit"
+    }
+
+    private fun cycleAspectMode() {
+        aspectMode = (aspectMode + 1) % 3
+        getSharedPreferences("player_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putInt("aspect_mode", aspectMode)
+            .apply()
+        applyAspectMode()
+        updateControlsUi()
     }
 
     private fun buildPillDrawable(
@@ -455,16 +738,16 @@ class PlayerActivity : ComponentActivity() {
         return GradientDrawable().apply {
             cornerRadius = 22f * density
             val bg = when {
-                focused -> Color.argb(255, 36, 52, 78)
-                active -> Color.argb(70, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
-                else -> Color.argb(220, 20, 29, 46)
+                focused -> Color.argb(95, 255, 255, 255) // frosted white glass focus (TiviMate style)
+                active -> Color.argb(72, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
+                else -> Color.argb(38, 255, 255, 255) // subtle translucent pill
             }
             setColor(bg)
-            val strokeW = ((if (focused) 2.5f else 1.2f) * density).toInt()
+            val strokeW = ((if (focused) 2.2f else 1.0f) * density).toInt()
             val strokeC = when {
                 focused -> Color.WHITE
                 active -> accentColor
-                else -> Color.argb(120, 100, 116, 139)
+                else -> Color.argb(70, 255, 255, 255)
             }
             setStroke(strokeW, strokeC)
         }
@@ -474,6 +757,7 @@ class PlayerActivity : ComponentActivity() {
         val accent = (pill.tag as? Int) ?: Color.rgb(34, 197, 94)
         val active = (pill === btnColorFix && useColorFix) ||
             (pill === btnBuffer && bufferMode != 1) ||
+            (pill === btnAspect && aspectMode != 0) ||
             (pill === btnPlayPause && userPaused)
         pill.background = buildPillDrawable(density, pill.isFocused, active, accent)
     }
@@ -487,26 +771,61 @@ class PlayerActivity : ComponentActivity() {
     private fun updateControlsUi() {
         val pos = if (channelUrls.size > 1) " (${currentIndex + 1}/${channelUrls.size})" else ""
         barChannelTitle.text = "$channelName$pos"
-        val badges = buildList {
+        val metaParts = buildList {
+            if (streamSpecBadge.isNotBlank()) add(streamSpecBadge)
             if (useColorFix) add("Color Fix ON")
             add("Buffer: ${bufferShortLabel()}")
             add("UP/DOWN: Zap • BACK: Hide")
-        }.joinToString("  •  ")
-        barMetaText.text = badges
+        }
+        barMetaText.text = metaParts.joinToString("  •  ")
 
         infoToastTitle.text = "$channelName$pos" + if (useColorFix) "  [Color Fix]" else ""
+        if (streamSpecBadge.isNotBlank()) {
+            infoToastSpec.text = streamSpecBadge
+            infoToastSpec.visibility = View.VISIBLE
+        } else {
+            infoToastSpec.visibility = View.GONE
+        }
         infoToastHint.text = "OK: Controls  •  LEFT: Channels  •  UP/DOWN: Switch"
 
-        btnPlayPause.text = if (userPaused) "▶  Play" else "⏸  Pause"
-        btnChannels.text = "☰  Channels (${channelNames.size})"
+        btnPlayPause.text = if (userPaused) "▶ Play" else "⏸ Pause"
+        btnChannels.text = "☰ Channels (${channelNames.size})"
         btnColorFix.text = if (useColorFix) "Color Fix: ON" else "Color Fix: OFF"
         btnBuffer.text = "Buffer: ${bufferShortLabel()}"
-        btnReload.text = "↻  Reload"
+        btnAspect.text = "Aspect: ${aspectLabel()}"
+        btnReload.text = "↻ Reload"
 
         val density = resources.displayMetrics.density
-        listOf(btnPlayPause, btnChannels, btnColorFix, btnBuffer, btnReload).forEach {
+        listOf(btnPlayPause, btnChannels, btnColorFix, btnBuffer, btnAspect, btnReload).forEach {
             refreshPillVisual(it, density)
         }
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun refreshStreamSpecBadge(exo: ExoPlayer) {
+        val vf = exo.videoFormat
+        val parts = mutableListOf<String>()
+        if (vf != null && vf.height > 0) {
+            val res = when {
+                vf.height >= 2100 -> "4K"
+                vf.height >= 1000 -> "1080p"
+                vf.height >= 700 -> "720p"
+                else -> "${vf.height}p"
+            }
+            parts.add(res)
+            if (vf.frameRate > 1f) {
+                parts.add("${Math.round(vf.frameRate)}fps")
+            }
+            val codecLabel = when {
+                vf.sampleMimeType?.contains("hevc", ignoreCase = true) == true -> "HEVC"
+                vf.sampleMimeType?.contains("avc", ignoreCase = true) == true -> "H.264"
+                vf.sampleMimeType?.contains("av01", ignoreCase = true) == true -> "AV1"
+                else -> ""
+            }
+            if (codecLabel.isNotBlank()) parts.add(codecLabel)
+        }
+        streamSpecBadge = parts.joinToString(" • ")
+        updateControlsUi()
     }
 
     private fun openControlsBar() {
@@ -589,6 +908,7 @@ class PlayerActivity : ComponentActivity() {
     @OptIn(UnstableApi::class)
     private fun buildAndStartPlayer(url: String) {
         releasePlayer()
+        streamSpecBadge = ""
 
         val httpFactory = DefaultHttpDataSource.Factory()
             .setUserAgent("VLC/3.0.18 LibVLC/3.0.18")
@@ -629,6 +949,14 @@ class PlayerActivity : ComponentActivity() {
         playerView.player = exoPlayer
 
         exoPlayer.addListener(object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                refreshStreamSpecBadge(exoPlayer)
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                refreshStreamSpecBadge(exoPlayer)
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
                 when (playbackState) {
                     Player.STATE_BUFFERING -> {
@@ -643,6 +971,7 @@ class PlayerActivity : ComponentActivity() {
                         autoRetryCount = 0
                         uiHandler.removeCallbacks(stallWatchdogRunnable)
                         bufferingOverlay.visibility = View.GONE
+                        refreshStreamSpecBadge(exoPlayer)
                         showInfoToastBriefly()
                     }
                     Player.STATE_ENDED -> {
@@ -706,11 +1035,14 @@ class PlayerActivity : ComponentActivity() {
         currentUrl = channelUrls[currentIndex]
         activeUrl = currentUrl
         channelName = channelNames.getOrElse(currentIndex) { "Channel ${currentIndex + 1}" }
+        channelLogo = channelLogos.getOrElse(currentIndex) { "" }
+        streamSpecBadge = ""
         triedHlsFallback = false
         autoRetryCount = 0
         userPaused = false
         val desiredColorFix = isChannelColorFixEnabled(currentUrl)
         titleText.text = channelName
+        updateCurrentChannelLogos()
         drawerAdapter?.notifyDataSetChanged()
         if (desiredColorFix != useColorFix) {
             useColorFix = desiredColorFix
