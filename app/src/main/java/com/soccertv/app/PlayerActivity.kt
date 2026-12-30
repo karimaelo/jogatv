@@ -60,10 +60,7 @@ class PlayerActivity : ComponentActivity() {
     private var autoRetryCount = 0
     private var streamSpecBadge: String = ""
 
-    private lateinit var bufferingOverlay: LinearLayout
-    private lateinit var bufferLogoView: ImageView
-    private lateinit var titleText: TextView
-    private lateinit var statusText: TextView
+    private lateinit var bufferingSpinner: ProgressBar
 
     // Translucent non-interactive info strip (shown briefly on channel zap)
     private lateinit var infoToastBar: LinearLayout
@@ -198,71 +195,14 @@ class PlayerActivity : ComponentActivity() {
         }
         root.addView(playerView)
 
-        // Centered Translucent Buffering Card (with channel logo)
-        bufferingOverlay = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            minimumWidth = dp(280)
-            setPadding(dp(28), dp(20), dp(28), dp(20))
-            background = GradientDrawable().apply {
-                setColor(Color.argb(196, 10, 14, 22))
-                cornerRadius = 18f * density
-                setStroke(dp(1), Color.argb(65, 255, 255, 255))
-            }
-        }
-        bufferLogoView = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            setPadding(dp(8), dp(4), dp(8), dp(4))
-            background = GradientDrawable().apply {
-                setColor(Color.argb(36, 255, 255, 255))
-                cornerRadius = 10f * density
-            }
-            visibility = View.GONE
-        }
-        val spinner = ProgressBar(this).apply {
+        // Minimal TiviMate-style floating spinner (no box, no text clutter)
+        bufferingSpinner = ProgressBar(this).apply {
             isIndeterminate = true
             indeterminateTintList = android.content.res.ColorStateList.valueOf(Color.rgb(34, 197, 94))
         }
-        titleText = TextView(this).apply {
-            text = channelName
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            setPadding(0, dp(10), 0, dp(4))
-        }
-        statusText = TextView(this).apply {
-            text = "Connecting to stream..."
-            setTextColor(Color.rgb(186, 198, 214))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            gravity = Gravity.CENTER
-            maxLines = 1
-        }
-        bufferingOverlay.addView(
-            bufferLogoView,
-            LinearLayout.LayoutParams(dp(76), dp(46)).apply { bottomMargin = dp(10) }
-        )
-        bufferingOverlay.addView(
-            spinner,
-            LinearLayout.LayoutParams(dp(40), dp(40))
-        )
-        bufferingOverlay.addView(
-            titleText,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        )
-        bufferingOverlay.addView(
-            statusText,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        )
         root.addView(
-            bufferingOverlay,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER
-            )
+            bufferingSpinner,
+            FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER)
         )
 
         // TiviMate-Style Translucent Zap Info Strip (shown briefly on channel switch)
@@ -684,7 +624,7 @@ class PlayerActivity : ComponentActivity() {
 
     private fun updateCurrentChannelLogos() {
         val logo = channelLogo.trim()
-        listOf(bufferLogoView, infoToastLogo, barLogoView).forEach { img ->
+        listOf(infoToastLogo, barLogoView).forEach { img ->
             if (logo.isNotBlank()) {
                 img.visibility = View.VISIBLE
                 img.load(logo) {
@@ -854,8 +794,7 @@ class PlayerActivity : ComponentActivity() {
                 exo.pause()
             } else {
                 userPaused = false
-                statusText.text = "Resuming..."
-                bufferingOverlay.visibility = View.VISIBLE
+                bufferingSpinner.visibility = View.VISIBLE
                 exo.play()
             }
         }
@@ -869,8 +808,7 @@ class PlayerActivity : ComponentActivity() {
             .putInt("buffer_mode", bufferMode)
             .apply()
         updateControlsUi()
-        statusText.text = "Buffer: ${bufferShortLabel()} — reloading..."
-        bufferingOverlay.visibility = View.VISIBLE
+        bufferingSpinner.visibility = View.VISIBLE
         buildAndStartPlayer(activeUrl)
     }
 
@@ -920,8 +858,7 @@ class PlayerActivity : ComponentActivity() {
                 when (playbackState) {
                     Player.STATE_BUFFERING -> {
                         if (!userPaused) {
-                            statusText.text = if (exoPlayer.currentPosition > 0L) "Buffering..." else "Connecting to stream..."
-                            bufferingOverlay.visibility = View.VISIBLE
+                            bufferingSpinner.visibility = View.VISIBLE
                             uiHandler.removeCallbacks(stallWatchdogRunnable)
                             uiHandler.postDelayed(stallWatchdogRunnable, 12_000L)
                         }
@@ -929,15 +866,14 @@ class PlayerActivity : ComponentActivity() {
                     Player.STATE_READY -> {
                         autoRetryCount = 0
                         uiHandler.removeCallbacks(stallWatchdogRunnable)
-                        bufferingOverlay.visibility = View.GONE
+                        bufferingSpinner.visibility = View.GONE
                         refreshStreamSpecBadge(exoPlayer)
                         showInfoToastBriefly()
                     }
                     Player.STATE_ENDED -> {
                         uiHandler.removeCallbacks(stallWatchdogRunnable)
                         if (!userPaused) {
-                            statusText.text = "Stream interrupted — reconnecting..."
-                            bufferingOverlay.visibility = View.VISIBLE
+                            bufferingSpinner.visibility = View.VISIBLE
                             uiHandler.removeCallbacks(reconnectRunnable)
                             uiHandler.postDelayed(reconnectRunnable, 1500L)
                         }
@@ -951,18 +887,16 @@ class PlayerActivity : ComponentActivity() {
                 if (!triedHlsFallback && activeUrl.endsWith(".ts", ignoreCase = true)) {
                     triedHlsFallback = true
                     activeUrl = activeUrl.dropLast(3) + ".m3u8"
-                    statusText.text = "Retrying stream (HLS)..."
-                    bufferingOverlay.visibility = View.VISIBLE
+                    bufferingSpinner.visibility = View.VISIBLE
                     playUrl(activeUrl)
                 } else if (autoRetryCount < 5 && !userPaused) {
                     autoRetryCount++
                     val waitMs = (autoRetryCount * 1500L).coerceAtMost(5000L)
-                    statusText.text = "Connection dropped — reconnecting ($autoRetryCount/5)..."
-                    bufferingOverlay.visibility = View.VISIBLE
+                    bufferingSpinner.visibility = View.VISIBLE
                     uiHandler.removeCallbacks(reconnectRunnable)
                     uiHandler.postDelayed(reconnectRunnable, waitMs)
                 } else {
-                    bufferingOverlay.visibility = View.GONE
+                    bufferingSpinner.visibility = View.GONE
                     Toast.makeText(
                         this@PlayerActivity,
                         "Playback error: ${error.errorCodeName}",
@@ -999,27 +933,25 @@ class PlayerActivity : ComponentActivity() {
         triedHlsFallback = false
         autoRetryCount = 0
         userPaused = false
-        titleText.text = channelName
         updateCurrentChannelLogos()
         drawerAdapter?.notifyDataSetChanged()
         updateControlsUi()
-        rebufferStream("Switching channel...")
+        rebufferStream()
         showInfoToastBriefly()
     }
 
     private fun switchChannel(delta: Int) {
         if (channelUrls.size <= 1) {
-            rebufferStream("Re-buffering stream...")
+            rebufferStream()
             return
         }
         val next = (currentIndex + delta + channelUrls.size) % channelUrls.size
         jumpToChannel(next)
     }
 
-    private fun rebufferStream(message: String = "Re-buffering stream...") {
+    private fun rebufferStream(@Suppress("UNUSED_PARAMETER") message: String = "") {
         userPaused = false
-        statusText.text = message
-        bufferingOverlay.visibility = View.VISIBLE
+        bufferingSpinner.visibility = View.VISIBLE
         playUrl(activeUrl)
     }
 
