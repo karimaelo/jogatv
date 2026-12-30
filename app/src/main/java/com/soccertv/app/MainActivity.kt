@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -128,6 +129,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.cos
@@ -1242,6 +1244,8 @@ fun FilterChipButton(
     }
 }
 
+private val CrestDominantColorCache = java.util.concurrent.ConcurrentHashMap<String, Color>()
+
 private val CardPanelPalette = listOf(
     Color(0xFF5F8FE6), // Soft Cornflower Blue
     Color(0xFFE59F41), // Warm Amber
@@ -1250,10 +1254,75 @@ private val CardPanelPalette = listOf(
     Color(0xFFC87E8C), // Dusty Rose
     Color(0xFF4E8E92), // Muted Teal
     Color(0xFF52718C), // Cool Slate Blue
-    Color(0xFF8C75B8)  // Soft Lavender
+    Color(0xFFA594CE)  // Soft Lavender
 )
 
-private fun resolveCardColors(match: SoccerMatch): Pair<Color, Color> {
+private fun sampleDominantCrestColor(bitmap: android.graphics.Bitmap): Color? {
+    val w = bitmap.width
+    val h = bitmap.height
+    if (w <= 0 || h <= 0) return null
+    val stepX = (w / 16).coerceAtLeast(1)
+    val stepY = (h / 16).coerceAtLeast(1)
+
+    var opaqueCount = 0
+    var allR = 0L
+    var allG = 0L
+    var allB = 0L
+
+    var chromaCount = 0
+    var chrR = 0L
+    var chrG = 0L
+    var chrB = 0L
+
+    var y = 0
+    while (y < h) {
+        var x = 0
+        while (x < w) {
+            val px = bitmap.getPixel(x, y)
+            val a = (px ushr 24) and 0xFF
+            if (a >= 128) {
+                val r = (px ushr 16) and 0xFF
+                val g = (px ushr 8) and 0xFF
+                val b = px and 0xFF
+                opaqueCount++
+                allR += r
+                allG += g
+                allB += b
+                val maxC = maxOf(r, g, b)
+                val minC = minOf(r, g, b)
+                if (maxC - minC >= 38) {
+                    chromaCount++
+                    chrR += r
+                    chrG += g
+                    chrB += b
+                }
+            }
+            x += stepX
+        }
+        y += stepY
+    }
+
+    if (opaqueCount == 0) return null
+    return if (chromaCount * 4 >= opaqueCount) {
+        Color(
+            red = (chrR / chromaCount).toInt(),
+            green = (chrG / chromaCount).toInt(),
+            blue = (chrB / chromaCount).toInt()
+        )
+    } else {
+        Color(
+            red = (allR / opaqueCount).toInt(),
+            green = (allG / opaqueCount).toInt(),
+            blue = (allB / opaqueCount).toInt()
+        )
+    }
+}
+
+private fun resolveCardColors(
+    match: SoccerMatch,
+    sampledHomeCrest: Color? = null,
+    sampledAwayCrest: Color? = null
+): Pair<Color, Color> {
     fun parseHexColor(hex: String): Color? {
         val clean = hex.trim().removePrefix("#")
         if (clean.length != 6) return null
@@ -1267,10 +1336,11 @@ private fun resolveCardColors(match: SoccerMatch): Pair<Color, Color> {
             kotlin.math.abs(a.blue - b.blue)
     }
 
-    fun isReddish(c: Color): Boolean = c.red > c.green + 0.18f && c.red > c.blue + 0.18f
-    fun isBluish(c: Color): Boolean = c.blue > c.red + 0.18f && c.blue >= c.green
-    fun isGreenish(c: Color): Boolean = c.green > c.red + 0.14f && c.green > c.blue + 0.08f
-    fun isYellowish(c: Color): Boolean = c.red > 0.65f && c.green > 0.50f && c.blue < 0.35f
+    fun luma(c: Color): Float = 0.299f * c.red + 0.587f * c.green + 0.114f * c.blue
+    fun isReddish(c: Color): Boolean = c.red > c.green + 0.16f && c.red > c.blue + 0.16f
+    fun isBluish(c: Color): Boolean = c.blue > c.red + 0.16f && c.blue >= c.green
+    fun isGreenish(c: Color): Boolean = c.green > c.red + 0.12f && c.green > c.blue + 0.06f
+    fun isYellowish(c: Color): Boolean = c.red > 0.62f && c.green > 0.48f && c.blue < 0.35f
 
     fun clashesWithCrest(panel: Color, crest: Color): Boolean {
         if (colorDist(panel, crest) < 0.72f) return true
@@ -1278,28 +1348,31 @@ private fun resolveCardColors(match: SoccerMatch): Pair<Color, Color> {
         if (isBluish(crest) && isBluish(panel)) return true
         if (isGreenish(crest) && isGreenish(panel)) return true
         if (isYellowish(crest) && isYellowish(panel)) return true
+        val crestLuma = luma(crest)
+        val panelLuma = luma(panel)
+        // Very light / white crest needs a richer darker panel; very dark crest needs an airy brighter panel
+        if (crestLuma > 0.76f && panelLuma > 0.56f) return true
+        if (crestLuma < 0.24f && panelLuma < 0.44f) return true
         return false
     }
 
-    fun pickContrastingPanel(teamColorHex: String, seed: String, avoid: Color? = null): Color {
-        val crest = parseHexColor(teamColorHex)
+    fun pickContrastingPanel(sampledCrest: Color?, teamColorHex: String, seed: String, avoid: Color? = null): Color {
+        val crest = sampledCrest ?: parseHexColor(teamColorHex)
         val start = (seed.hashCode().let { if (it < 0) -it else it }) % CardPanelPalette.size
-        // Pass 1: avoid both crest color and opponent panel color
         for (offset in CardPanelPalette.indices) {
             val candidate = CardPanelPalette[(start + offset) % CardPanelPalette.size]
             if (avoid != null && colorDist(candidate, avoid) < 0.40f) continue
             if (crest != null && clashesWithCrest(candidate, crest)) continue
             return candidate
         }
-        // Pass 2: pick maximum distance from crest (while differing from opponent)
         return CardPanelPalette
             .filter { avoid == null || colorDist(it, avoid) >= 0.30f }
             .maxByOrNull { c -> if (crest != null) colorDist(c, crest) else 1f }
             ?: CardPanelPalette[start]
     }
 
-    val home = pickContrastingPanel(match.homeColor, match.homeTeam)
-    val away = pickContrastingPanel(match.awayColor, match.awayTeam, avoid = home)
+    val home = pickContrastingPanel(sampledHomeCrest, match.homeColor, match.homeTeam)
+    val away = pickContrastingPanel(sampledAwayCrest, match.awayColor, match.awayTeam, avoid = home)
     return home to away
 }
 
@@ -1314,8 +1387,23 @@ fun MatchCard(
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
-    val (homeBg, awayBg) = remember(match.id, match.homeColor, match.awayColor) {
-        resolveCardColors(match)
+    val context = LocalContext.current
+    var sampledHomeCrest by remember(match.homeLogo) { mutableStateOf(CrestDominantColorCache[match.homeLogo]) }
+    var sampledAwayCrest by remember(match.awayLogo) { mutableStateOf(CrestDominantColorCache[match.awayLogo]) }
+
+    val (targetHomeBg, targetAwayBg) = remember(match.id, match.homeColor, match.awayColor, sampledHomeCrest, sampledAwayCrest) {
+        resolveCardColors(match, sampledHomeCrest, sampledAwayCrest)
+    }
+    val homeBg by animateColorAsState(targetValue = targetHomeBg, animationSpec = tween(220), label = "homeBg")
+    val awayBg by animateColorAsState(targetValue = targetAwayBg, animationSpec = tween(220), label = "awayBg")
+
+    val homeLogoReq = remember(match.homeLogo) {
+        if (match.homeLogo.isBlank()) null
+        else ImageRequest.Builder(context).data(match.homeLogo).allowHardware(false).build()
+    }
+    val awayLogoReq = remember(match.awayLogo) {
+        if (match.awayLogo.isBlank()) null
+        else ImageRequest.Builder(context).data(match.awayLogo).allowHardware(false).build()
     }
     val localTime = remember(match.startTimeMs) {
         if (match.startTimeMs == 0L) "" else {
@@ -1365,14 +1453,24 @@ fun MatchCard(
                             .background(homeBg),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (match.homeLogo.isNotBlank()) {
+                        if (homeLogoReq != null) {
                             AsyncImage(
-                                model = match.homeLogo,
+                                model = homeLogoReq,
                                 contentDescription = match.homeTeam,
                                 modifier = Modifier
                                     .padding(top = 12.dp)
                                     .size(46.dp),
-                                contentScale = ContentScale.Fit
+                                contentScale = ContentScale.Fit,
+                                onSuccess = { state ->
+                                    if (sampledHomeCrest == null) {
+                                        val bmp = (state.result.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                                        val sampled = bmp?.let { sampleDominantCrestColor(it) }
+                                        if (sampled != null) {
+                                            CrestDominantColorCache[match.homeLogo] = sampled
+                                            sampledHomeCrest = sampled
+                                        }
+                                    }
+                                }
                             )
                         } else {
                             Text(
@@ -1390,14 +1488,24 @@ fun MatchCard(
                             .background(awayBg),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (match.awayLogo.isNotBlank()) {
+                        if (awayLogoReq != null) {
                             AsyncImage(
-                                model = match.awayLogo,
+                                model = awayLogoReq,
                                 contentDescription = match.awayTeam,
                                 modifier = Modifier
                                     .padding(top = 12.dp)
                                     .size(46.dp),
-                                contentScale = ContentScale.Fit
+                                contentScale = ContentScale.Fit,
+                                onSuccess = { state ->
+                                    if (sampledAwayCrest == null) {
+                                        val bmp = (state.result.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                                        val sampled = bmp?.let { sampleDominantCrestColor(it) }
+                                        if (sampled != null) {
+                                            CrestDominantColorCache[match.awayLogo] = sampled
+                                            sampledAwayCrest = sampled
+                                        }
+                                    }
+                                }
                             )
                         } else {
                             Text(
