@@ -1966,12 +1966,25 @@ fun MatchDetailScreen(
                 onClick = { onToggleFavorite(match.awayKey) }
             )
             FilterChipButton(
-                label = if (showLineups) "Channels" else if (isLoadingLineups) "Lineups..." else "Lineups",
+                label = "Channels",
+                selected = !showLineups && !showFavoritesOnly && !showSearch,
+                icon = Icons.Default.LiveTv,
+                onClick = {
+                    showLineups = false
+                    showFavoritesOnly = false
+                    showSearch = false
+                    manualQuery = ""
+                }
+            )
+            FilterChipButton(
+                label = if (isLoadingLineups) "Lineups..." else "Lineups",
                 selected = showLineups,
                 icon = Icons.Default.SportsSoccer,
                 onClick = {
-                    showLineups = !showLineups
-                    if (showLineups) onLoadLineups()
+                    showLineups = true
+                    showFavoritesOnly = false
+                    showSearch = false
+                    onLoadLineups()
                 }
             )
             if (favoriteChannels.isNotEmpty()) {
@@ -4026,7 +4039,7 @@ fun FotMobDarkPitchView(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp),
-        color = Color(0xFF1F2125),
+        color = Color(0xFF23252A),
         border = BorderStroke(0.8.dp, HairlineBorder)
     ) {
         BoxWithConstraints(
@@ -4035,15 +4048,15 @@ fun FotMobDarkPitchView(
             val pitchW = maxWidth
             val pitchH = maxHeight
 
-            // Clean FotMob-style minimalist pitch markings (solid matte charcoal, flush boxes, no floating arcs)
+            // Exact FotMob dark pitch geometry: flat charcoal, bold 4.dp lines, flush 18yd/6yd boxes + flush penalty D-arcs
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val w = size.width
                 val h = size.height
                 val lineColor = Color.White.copy(alpha = 0.085f)
-                val strokeW = 2.dp.toPx()
-                val stroke = Stroke(width = strokeW)
-                val cornerLg = CornerRadius(8.dp.toPx(), 8.dp.toPx())
-                val cornerSm = CornerRadius(5.dp.toPx(), 5.dp.toPx())
+                val strokeW = 4.dp.toPx()
+                val stroke = Stroke(width = strokeW, cap = StrokeCap.Butt)
+                val cornerLg = CornerRadius(10.dp.toPx(), 10.dp.toPx())
+                val cornerSm = CornerRadius(6.dp.toPx(), 6.dp.toPx())
 
                 // Halfway line flush from top to bottom edge
                 drawLine(
@@ -4053,17 +4066,17 @@ fun FotMobDarkPitchView(
                     strokeWidth = strokeW
                 )
 
-                // Clean center circle
+                // Center circle (FotMob ratio: diameter ~29% of pitch height, no center dot)
                 drawCircle(
                     color = lineColor,
-                    radius = h * 0.18f,
+                    radius = h * 0.145f,
                     center = Offset(w / 2f, h / 2f),
                     style = stroke
                 )
 
-                // Left & Right 18-yard penalty boxes flush against left/right edges
-                val boxW = w * 0.145f
-                val boxH = h * 0.56f
+                // Left & Right 18-yard penalty boxes (FotMob ratio: 15% width x 50% height, flush on edges)
+                val boxW = w * 0.15f
+                val boxH = h * 0.50f
                 val boxTop = (h - boxH) / 2f
                 drawRoundRect(
                     color = lineColor,
@@ -4080,9 +4093,9 @@ fun FotMobDarkPitchView(
                     style = stroke
                 )
 
-                // Left & Right 6-yard goal boxes flush against left/right edges
-                val sixW = w * 0.052f
-                val sixH = h * 0.28f
+                // Left & Right 6-yard goal boxes (FotMob ratio: 6.2% width x 23.5% height)
+                val sixW = w * 0.062f
+                val sixH = h * 0.235f
                 val sixTop = (h - sixH) / 2f
                 drawRoundRect(
                     color = lineColor,
@@ -4096,6 +4109,31 @@ fun FotMobDarkPitchView(
                     topLeft = Offset(w - sixW, sixTop),
                     size = Size(sixW + strokeW, sixH),
                     cornerRadius = cornerSm,
+                    style = stroke
+                )
+
+                // Left & Right penalty D-arcs — mathematically flush on x = boxW and x = w - boxW (zero gap!)
+                val arcR = boxH * 0.243f
+                val alphaDeg = 46.1f
+                val cosAlpha = cos(Math.toRadians(alphaDeg.toDouble())).toFloat() // 0.6934
+                val leftCx = boxW - arcR * cosAlpha
+                val rightCx = (w - boxW) + arcR * cosAlpha
+                drawArc(
+                    color = lineColor,
+                    startAngle = -alphaDeg,
+                    sweepAngle = alphaDeg * 2f,
+                    useCenter = false,
+                    topLeft = Offset(leftCx - arcR, h / 2f - arcR),
+                    size = Size(arcR * 2f, arcR * 2f),
+                    style = stroke
+                )
+                drawArc(
+                    color = lineColor,
+                    startAngle = 180f - alphaDeg,
+                    sweepAngle = alphaDeg * 2f,
+                    useCenter = false,
+                    topLeft = Offset(rightCx - arcR, h / 2f - arcR),
+                    size = Size(arcR * 2f, arcR * 2f),
                     style = stroke
                 )
             }
