@@ -226,9 +226,18 @@ class SoccerScheduleRepository {
         }
         if (!appliedAny) return base.copy(hasLiveOverlay = false)
 
+        // Qualification/relegation zones belong to table position (1..N), not the team that previously held it
+        val zoneByPos = base.rows.map { it.zoneColor to it.zoneLabel }
         val resorted = updatedRows
             .sortedWith(compareByDescending<StandingRow> { it.points }.thenByDescending { it.goalDiff }.thenBy { it.rank })
-            .mapIndexed { idx, r -> r.copy(rank = idx + 1) }
+            .mapIndexed { idx, r ->
+                val (zColor, zLabel) = zoneByPos.getOrElse(idx) { "" to "" }
+                r.copy(
+                    rank = idx + 1,
+                    zoneColor = zColor,
+                    zoneLabel = zLabel
+                )
+            }
         return base.copy(rows = resorted, hasLiveOverlay = true)
     }
 
