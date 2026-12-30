@@ -454,18 +454,38 @@ class SoccerScheduleRepository {
             if (rosters.isEmpty()) return@withContext null
 
             fun parseTeam(obj: JsonObject): TeamLineup {
-                val tName = obj["team"]?.jsonObject?.get("displayName")?.jsonPrimitive?.contentOrNull ?: "Team"
+                val teamObj = obj["team"]?.jsonObject
+                val tName = teamObj?.get("displayName")?.jsonPrimitive?.contentOrNull ?: "Team"
+                val tColor = pickUsableTeamColor(
+                    teamObj?.get("color")?.jsonPrimitive?.contentOrNull,
+                    teamObj?.get("alternateColor")?.jsonPrimitive?.contentOrNull
+                )
+                val tLogo = teamObj?.get("logo")?.jsonPrimitive?.contentOrNull
+                    ?: teamObj?.get("logos")?.jsonArray?.firstOrNull()?.jsonObject?.get("href")?.jsonPrimitive?.contentOrNull
+                    ?: ""
                 val formation = obj["formation"]?.jsonPrimitive?.contentOrNull ?: ""
                 val players = obj["roster"]?.jsonArray?.mapNotNull { pElem ->
                     val p = pElem.jsonObject
-                    val name = p["athlete"]?.jsonObject?.get("displayName")?.jsonPrimitive?.contentOrNull
+                    val ath = p["athlete"]?.jsonObject
+                    val name = ath?.get("displayName")?.jsonPrimitive?.contentOrNull
                         ?: return@mapNotNull null
+                    val lastName = ath["lastName"]?.jsonPrimitive?.contentOrNull
+                        ?.takeIf { it.isNotBlank() }
+                        ?: name.substringAfterLast(' ').ifBlank { name }
                     val jersey = p["jersey"]?.jsonPrimitive?.contentOrNull ?: ""
                     val pos = p["position"]?.jsonObject?.get("abbreviation")?.jsonPrimitive?.contentOrNull ?: ""
                     val starter = p["starter"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: false
-                    LineupPlayer(name, jersey, pos, starter)
+                    val formationPlace = p["formationPlace"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+                    LineupPlayer(
+                        name = name,
+                        jersey = jersey,
+                        position = pos,
+                        starter = starter,
+                        lastName = lastName,
+                        formationPlace = formationPlace
+                    )
                 }.orEmpty()
-                return TeamLineup(tName, formation, players)
+                return TeamLineup(tName, formation, players, tColor, tLogo)
             }
 
             val homeObj = rosters.firstOrNull {

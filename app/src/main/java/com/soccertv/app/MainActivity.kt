@@ -32,6 +32,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -40,6 +41,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -1983,7 +1985,14 @@ fun MatchDetailScreen(
         Spacer(Modifier.height(14.dp))
 
         if (showLineups) {
-            LineupsView(lineups = matchLineups, isLoading = isLoadingLineups)
+            LineupsView(
+                lineups = matchLineups,
+                isLoading = isLoadingLineups,
+                homeLogoFallback = match.homeLogo,
+                awayLogoFallback = match.awayLogo,
+                homeColorFallback = match.homeColor,
+                awayColorFallback = match.awayColor
+            )
             return
         }
 
@@ -3660,7 +3669,14 @@ fun QrCodeImage(url: String, sizeDp: Int = 96) {
 
 
 @Composable
-fun LineupsView(lineups: MatchLineups?, isLoading: Boolean) {
+fun LineupsView(
+    lineups: MatchLineups?,
+    isLoading: Boolean,
+    homeLogoFallback: String = "",
+    awayLogoFallback: String = "",
+    homeColorFallback: String = "",
+    awayColorFallback: String = ""
+) {
     if (isLoading) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -3682,9 +3698,491 @@ fun LineupsView(lineups: MatchLineups?, isLoading: Boolean) {
         return
     }
 
-    Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-        lineups.home?.let { TeamLineupColumn(it, Modifier.weight(1f)) }
-        lineups.away?.let { TeamLineupColumn(it, Modifier.weight(1f)) }
+    var showBenchList by remember { mutableStateOf(false) }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        // FotMob-style dark header bar: Home Crest + Name + Formation | Pitch / Bench Toggle | Formation + Away Name + Crest
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = if (showBenchList) 16.dp else 0.dp, bottomEnd = if (showBenchList) 16.dp else 0.dp),
+            color = Color(0xFF171A20),
+            border = BorderStroke(0.8.dp, HairlineBorder)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                // Home team info
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    val hLogo = lineups.home?.teamLogo?.ifBlank { homeLogoFallback } ?: homeLogoFallback
+                    if (hLogo.isNotBlank()) {
+                        AsyncImage(
+                            model = hLogo,
+                            contentDescription = lineups.home?.teamName,
+                            modifier = Modifier.size(24.dp),
+                            contentScale = ContentScale.Fit
+                        )
+                    }
+                    Text(
+                        text = lineups.home?.teamName ?: "",
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val hf = lineups.home?.formation.orEmpty()
+                    if (hf.isNotBlank()) {
+                        Text(
+                            text = hf,
+                            color = MutedText,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
+                // Pitch / Bench & List toggle
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChipButton(
+                        label = "Pitch",
+                        selected = !showBenchList,
+                        onClick = { showBenchList = false }
+                    )
+                    FilterChipButton(
+                        label = "Bench & List",
+                        selected = showBenchList,
+                        onClick = { showBenchList = true }
+                    )
+                }
+
+                // Away team info
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    val af = lineups.away?.formation.orEmpty()
+                    if (af.isNotBlank()) {
+                        Text(
+                            text = af,
+                            color = MutedText,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Text(
+                        text = lineups.away?.teamName ?: "",
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val aLogo = lineups.away?.teamLogo?.ifBlank { awayLogoFallback } ?: awayLogoFallback
+                    if (aLogo.isNotBlank()) {
+                        AsyncImage(
+                            model = aLogo,
+                            contentDescription = lineups.away?.teamName,
+                            modifier = Modifier.size(24.dp),
+                            contentScale = ContentScale.Fit
+                        )
+                    }
+                }
+            }
+        }
+
+        if (showBenchList) {
+            Spacer(Modifier.height(10.dp))
+            Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                lineups.home?.let { TeamLineupColumn(it, Modifier.weight(1f)) }
+                lineups.away?.let { TeamLineupColumn(it, Modifier.weight(1f)) }
+            }
+        } else {
+            FotMobDarkPitchView(
+                home = lineups.home,
+                away = lineups.away,
+                homeColorHex = lineups.home?.teamColor?.ifBlank { homeColorFallback } ?: homeColorFallback,
+                awayColorHex = lineups.away?.teamColor?.ifBlank { awayColorFallback } ?: awayColorFallback,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+}
+
+private data class PositionedPlayer(
+    val player: com.soccertv.app.data.LineupPlayer,
+    val xFraction: Float, // 0..1 across full horizontal pitch
+    val yFraction: Float, // 0..1 top..bottom
+    val isGoalkeeper: Boolean
+)
+
+private fun tacticalDepthRank(posRaw: String): Int {
+    val p = posRaw.uppercase().trim()
+    return when {
+        p == "G" || p == "GK" -> 0
+        p in setOf("LB", "RB", "CD-L", "CD", "CD-R", "CB", "SW", "D", "LCB", "RCB") -> 1
+        p in setOf("LWB", "RWB", "CDM-L", "CDM", "CDM-R", "DM", "LDM", "RDM") -> 2
+        p in setOf("LM", "CM-L", "CM", "CM-R", "RM", "M", "LCM", "RCM") -> 3
+        p in setOf("AM-L", "AM", "AM-R", "CAM", "LAM", "RAM") -> 4
+        p in setOf("LW", "RW", "LF", "RF", "CF-L", "CF-R") -> 5
+        p in setOf("F", "CF", "ST", "S") -> 6
+        else -> 3
+    }
+}
+
+private fun tacticalSideRank(posRaw: String): Int {
+    val p = posRaw.uppercase().trim()
+    return when {
+        p in setOf("LB", "LWB", "LM", "LW", "LF", "AM-L", "LAM") -> -2
+        p in setOf("CD-L", "LCB", "CDM-L", "LDM", "CM-L", "LCM", "CF-L") -> -1
+        p in setOf("CD-R", "RCB", "CDM-R", "RDM", "CM-R", "RCM", "CF-R") -> 1
+        p in setOf("RB", "RWB", "RM", "RW", "RF", "AM-R", "RAM") -> 2
+        else -> 0
+    }
+}
+
+private fun layoutTeamOnHorizontalPitch(
+    team: TeamLineup?,
+    isHome: Boolean
+): List<PositionedPlayer> {
+    if (team == null) return emptyList()
+    val starters = team.players.filter { it.starter }
+    if (starters.isEmpty()) return emptyList()
+
+    val gk = starters.firstOrNull { it.position.equals("G", ignoreCase = true) || it.position.equals("GK", ignoreCase = true) }
+        ?: starters.firstOrNull { it.formationPlace == 1 }
+        ?: starters.first()
+
+    val outfield = starters
+        .filter { it !== gk }
+        .sortedWith(compareBy<com.soccertv.app.data.LineupPlayer> { tacticalDepthRank(it.position) }.thenBy { it.formationPlace })
+
+    // Parse formation counts like "4-2-3-1" or "3-4-2-1"
+    val parsedCounts = team.formation
+        .split("-", " ")
+        .mapNotNull { it.trim().toIntOrNull() }
+        .filter { it > 0 }
+
+    val lines = mutableListOf<List<com.soccertv.app.data.LineupPlayer>>()
+    lines.add(listOf(gk))
+
+    if (parsedCounts.isNotEmpty() && parsedCounts.sum() == outfield.size) {
+        var cursor = 0
+        for (cnt in parsedCounts) {
+            lines.add(outfield.subList(cursor, cursor + cnt))
+            cursor += cnt
+        }
+    } else {
+        // Fallback: group by depth rank buckets (DEF / MID / FWD)
+        val defs = outfield.filter { tacticalDepthRank(it.position) <= 1 }
+        val mids = outfield.filter { tacticalDepthRank(it.position) in 2..4 }
+        val fwds = outfield.filter { tacticalDepthRank(it.position) >= 5 }
+        if (defs.isNotEmpty()) lines.add(defs)
+        if (mids.isNotEmpty()) lines.add(mids)
+        if (fwds.isNotEmpty()) lines.add(fwds)
+        if (lines.size == 1 && outfield.isNotEmpty()) lines.add(outfield)
+    }
+
+    val totalLines = lines.size
+    val out = ArrayList<PositionedPlayer>(starters.size)
+    // Home spans x = 0.055 .. 0.440 (GK on left -> striker near center)
+    // Away spans x = 0.945 .. 0.560 (GK on right -> striker near center, mirrored!)
+    lines.forEachIndexed { lineIdx, linePlayers ->
+        val progress = if (totalLines <= 1) 0f else lineIdx.toFloat() / (totalLines - 1).toFloat()
+        val x = if (isHome) {
+            0.055f + progress * (0.438f - 0.055f)
+        } else {
+            0.945f - progress * (0.945f - 0.562f)
+        }
+
+        // Order top-to-bottom: Home has Left side at top; Away is mirrored (Right side at top)
+        val ordered = if (isHome) {
+            linePlayers.sortedWith(compareBy<com.soccertv.app.data.LineupPlayer> { tacticalSideRank(it.position) }.thenBy { it.formationPlace })
+        } else {
+            linePlayers.sortedWith(compareByDescending<com.soccertv.app.data.LineupPlayer> { tacticalSideRank(it.position) }.thenBy { it.formationPlace })
+        }
+
+        val n = ordered.size
+        ordered.forEachIndexed { idx, player ->
+            val y = when (n) {
+                1 -> 0.50f
+                2 -> if (idx == 0) 0.30f else 0.70f
+                3 -> when (idx) {
+                    0 -> 0.19f
+                    1 -> 0.50f
+                    else -> 0.81f
+                }
+                4 -> 0.14f + idx * ((0.86f - 0.14f) / 3f)
+                else -> 0.12f + idx * ((0.88f - 0.12f) / (n - 1).coerceAtLeast(1).toFloat())
+            }
+            out.add(
+                PositionedPlayer(
+                    player = player,
+                    xFraction = x,
+                    yFraction = y,
+                    isGoalkeeper = lineIdx == 0
+                )
+            )
+        }
+    }
+    return out
+}
+
+private fun parseKitColor(hex: String, fallback: Color): Color {
+    val clean = hex.trim().removePrefix("#")
+    if (clean.length != 6) return fallback
+    val rgb = clean.toIntOrNull(16) ?: return fallback
+    val c = Color(0xFF000000.toInt() or rgb)
+    val luma = 0.299f * c.red + 0.587f * c.green + 0.114f * c.blue
+    return if (luma < 0.14f) Color(0xFF334155) else c
+}
+
+@Composable
+fun FotMobDarkPitchView(
+    home: TeamLineup?,
+    away: TeamLineup?,
+    homeColorHex: String,
+    awayColorHex: String,
+    modifier: Modifier = Modifier
+) {
+    val homeNodes = remember(home) { layoutTeamOnHorizontalPitch(home, isHome = true) }
+    val awayNodes = remember(away) { layoutTeamOnHorizontalPitch(away, isHome = false) }
+    val homeKit = remember(homeColorHex) { parseKitColor(homeColorHex, Color(0xFFE5E7EB)) }
+    val awayKit = remember(awayColorHex, homeKit) {
+        val candidate = parseKitColor(awayColorHex, Color(0xFFEF4444))
+        val dist = kotlin.math.abs(candidate.red - homeKit.red) +
+            kotlin.math.abs(candidate.green - homeKit.green) +
+            kotlin.math.abs(candidate.blue - homeKit.blue)
+        if (dist < 0.45f) Color(0xFF3B82F6) else candidate
+    }
+
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp),
+        color = Color(0xFF1C1F24),
+        border = BorderStroke(0.8.dp, HairlineBorder)
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 8.dp, vertical = 6.dp)
+        ) {
+            val pitchW = maxWidth
+            val pitchH = maxHeight
+
+            // Dark matte FotMob-style pitch markings
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                val lineColor = Color.White.copy(alpha = 0.085f)
+                val stripeColor = Color.White.copy(alpha = 0.018f)
+                val stroke = Stroke(width = 1.8.dp.toPx())
+
+                // Subtle vertical mowed grass bands
+                val stripes = 10
+                val stripeW = w / stripes
+                for (i in 0 until stripes step 2) {
+                    drawRect(
+                        color = stripeColor,
+                        topLeft = Offset(i * stripeW, 0f),
+                        size = Size(stripeW, h)
+                    )
+                }
+
+                // Outer pitch boundary
+                val inset = 2.dp.toPx()
+                drawRoundRect(
+                    color = lineColor,
+                    topLeft = Offset(inset, inset),
+                    size = Size(w - inset * 2f, h - inset * 2f),
+                    cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
+                    style = stroke
+                )
+
+                // Halfway line
+                drawLine(
+                    color = lineColor,
+                    start = Offset(w / 2f, inset),
+                    end = Offset(w / 2f, h - inset),
+                    strokeWidth = stroke.width
+                )
+
+                // Center circle & spot
+                val centerR = h * 0.17f
+                drawCircle(
+                    color = lineColor,
+                    radius = centerR,
+                    center = Offset(w / 2f, h / 2f),
+                    style = stroke
+                )
+                drawCircle(
+                    color = lineColor,
+                    radius = 3.dp.toPx(),
+                    center = Offset(w / 2f, h / 2f)
+                )
+
+                // Left & Right 18-yard penalty boxes
+                val boxW = w * 0.145f
+                val boxH = h * 0.54f
+                val boxTop = (h - boxH) / 2f
+                drawRect(
+                    color = lineColor,
+                    topLeft = Offset(inset, boxTop),
+                    size = Size(boxW, boxH),
+                    style = stroke
+                )
+                drawRect(
+                    color = lineColor,
+                    topLeft = Offset(w - inset - boxW, boxTop),
+                    size = Size(boxW, boxH),
+                    style = stroke
+                )
+
+                // Left & Right 6-yard goal boxes
+                val sixW = w * 0.052f
+                val sixH = h * 0.25f
+                val sixTop = (h - sixH) / 2f
+                drawRect(
+                    color = lineColor,
+                    topLeft = Offset(inset, sixTop),
+                    size = Size(sixW, sixH),
+                    style = stroke
+                )
+                drawRect(
+                    color = lineColor,
+                    topLeft = Offset(w - inset - sixW, sixTop),
+                    size = Size(sixW, sixH),
+                    style = stroke
+                )
+
+                // Penalty arcs
+                val arcR = h * 0.13f
+                drawArc(
+                    color = lineColor,
+                    startAngle = -52f,
+                    sweepAngle = 104f,
+                    useCenter = false,
+                    topLeft = Offset(inset + boxW - arcR * 0.65f, h / 2f - arcR),
+                    size = Size(arcR * 2f, arcR * 2f),
+                    style = stroke
+                )
+                drawArc(
+                    color = lineColor,
+                    startAngle = 128f,
+                    sweepAngle = 104f,
+                    useCenter = false,
+                    topLeft = Offset(w - inset - boxW - arcR * 1.35f, h / 2f - arcR),
+                    size = Size(arcR * 2f, arcR * 2f),
+                    style = stroke
+                )
+            }
+
+            // Render all 22 positioned players cleanly on the pitch
+            val nodeWidth = 92.dp
+            val nodeHeight = 56.dp
+            (homeNodes.map { it to homeKit } + awayNodes.map { it to awayKit }).forEach { (node, kitColor) ->
+                val cx = pitchW * node.xFraction
+                val cy = pitchH * node.yFraction
+                PitchPlayerNode(
+                    player = node.player,
+                    kitColor = if (node.isGoalkeeper) Color(0xFF374151) else kitColor,
+                    isGoalkeeper = node.isGoalkeeper,
+                    modifier = Modifier
+                        .width(nodeWidth)
+                        .offset(
+                            x = (cx - nodeWidth / 2).coerceIn(0.dp, (pitchW - nodeWidth).coerceAtLeast(0.dp)),
+                            y = (cy - nodeHeight / 2).coerceIn(0.dp, (pitchH - nodeHeight).coerceAtLeast(0.dp))
+                        )
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PitchPlayerNode(
+    player: com.soccertv.app.data.LineupPlayer,
+    kitColor: Color,
+    isGoalkeeper: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val luma = 0.299f * kitColor.red + 0.587f * kitColor.green + 0.114f * kitColor.blue
+    val numColor = if (luma > 0.62f) Color(0xFF111418) else Color.White
+    val shortName = remember(player.lastName, player.name) {
+        player.lastName.ifBlank { player.name.substringAfterLast(' ') }
+    }
+    val jerseyText = player.jersey.ifBlank { "?" }
+
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        // Crisp FotMob-inspired circular jersey medallion
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(kitColor)
+                .then(
+                    Modifier.background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color.White.copy(alpha = 0.18f), Color.Transparent)
+                        )
+                    )
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            // Subtle crisp outer ring
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                shape = CircleShape,
+                color = Color.Transparent,
+                border = BorderStroke(
+                    width = 1.5.dp,
+                    color = if (isGoalkeeper) AccentGreen.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.38f)
+                )
+            ) {}
+            Text(
+                text = jerseyText,
+                color = numColor,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+        }
+        Spacer(Modifier.height(3.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .background(Color(0x99121418), RoundedCornerShape(6.dp))
+                .padding(horizontal = 5.dp, vertical = 1.dp)
+        ) {
+            if (player.jersey.isNotBlank()) {
+                Text(
+                    text = "${player.jersey} ",
+                    color = MutedText,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
+            }
+            Text(
+                text = shortName,
+                color = Color.White,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 

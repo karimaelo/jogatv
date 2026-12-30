@@ -69,13 +69,17 @@ data class LineupPlayer(
     val name: String,
     val jersey: String,
     val position: String,
-    val starter: Boolean
+    val starter: Boolean,
+    val lastName: String = "",
+    val formationPlace: Int = 0
 )
 
 data class TeamLineup(
     val teamName: String,
     val formation: String,
-    val players: List<LineupPlayer>
+    val players: List<LineupPlayer>,
+    val teamColor: String = "",
+    val teamLogo: String = ""
 )
 
 data class MatchLineups(
