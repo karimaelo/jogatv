@@ -329,6 +329,15 @@ fun SoccerTvApp(viewModel: MainViewModel) {
                     webConsoleUrl = state.webConsoleUrl,
                     currentVersion = state.currentVersion,
                     isSyncing = state.isSyncingSource,
+                    cloudEmail = state.cloudEmail,
+                    isCloudSyncing = state.isCloudSyncing,
+                    cloudSyncStatus = state.cloudSyncStatus,
+                    qrPairingUrl = state.qrPairingUrl,
+                    onStartQrPairing = { viewModel.startQrPairing() },
+                    onCancelQrPairing = { viewModel.cancelQrPairing() },
+                    onSignInCloud = { email, pass, isSignUp -> viewModel.signInCloud(email, pass, isSignUp) },
+                    onSignOutCloud = { viewModel.signOutCloud() },
+                    onSyncCloudNow = { viewModel.syncNow() },
                     onAddXtream = { n, u, user, pass -> viewModel.addXtreamSource(n, u, user, pass) },
                     onAddM3u = { n, url -> viewModel.addM3uSource(n, url) },
                     onRefreshSource = { viewModel.refreshSource(it) },
@@ -2326,6 +2335,15 @@ fun SourcesScreen(
     webConsoleUrl: String,
     currentVersion: String,
     isSyncing: Boolean,
+    cloudEmail: String?,
+    isCloudSyncing: Boolean,
+    cloudSyncStatus: String?,
+    qrPairingUrl: String?,
+    onStartQrPairing: () -> Unit,
+    onCancelQrPairing: () -> Unit,
+    onSignInCloud: (String, String, Boolean) -> Unit,
+    onSignOutCloud: () -> Unit,
+    onSyncCloudNow: () -> Unit,
     onAddXtream: (String, String, String, String) -> Unit,
     onAddM3u: (String, String) -> Unit,
     onRefreshSource: (String) -> Unit,
@@ -2339,9 +2357,154 @@ fun SourcesScreen(
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var m3uUrl by remember { mutableStateOf("") }
+    var showEmailDialog by remember { mutableStateOf(false) }
+
+    // QR Code / Email Cloud Sign-In Dialog
+    if (qrPairingUrl != null || showEmailDialog) {
+        var emailInput by remember { mutableStateOf("") }
+        var passInput by remember { mutableStateOf("") }
+        var createAccountMode by remember { mutableStateOf(false) }
+        val cancelFocus = remember { FocusRequester() }
+        LaunchedEffect(qrPairingUrl, showEmailDialog) {
+            runCatching { cancelFocus.requestFocus() }
+        }
+        AlertDialog(
+            onDismissRequest = {
+                onCancelQrPairing()
+                showEmailDialog = false
+            },
+            containerColor = CardDark,
+            title = {
+                Text(
+                    text = if (showEmailDialog) {
+                        if (createAccountMode) "Create JogaTV Cloud Account" else "Sign In to JogaTV Cloud"
+                    } else {
+                        "Scan QR to Sign In & Sync"
+                    },
+                    color = Color.White,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                if (showEmailDialog) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            "Sign in with any email to sync playlists, leagues, teams, and favorite channels across all TVs.",
+                            color = MutedText,
+                            fontSize = 13.sp
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChipButton("Sign In", !createAccountMode) { createAccountMode = false }
+                            FilterChipButton("Create Account", createAccountMode) { createAccountMode = true }
+                        }
+                        TvTextField(
+                            value = emailInput,
+                            onValueChange = { emailInput = it },
+                            label = "Email",
+                            placeholder = "you@example.com"
+                        )
+                        TvTextField(
+                            value = passInput,
+                            onValueChange = { passInput = it },
+                            label = "Password",
+                            placeholder = "At least 6 characters",
+                            isPassword = true
+                        )
+                        if (!cloudSyncStatus.isNullOrBlank()) {
+                            Text(cloudSyncStatus, color = FocusCyan, fontSize = 12.sp)
+                        }
+                    }
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(18.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .background(Color.White, RoundedCornerShape(12.dp))
+                                .padding(8.dp)
+                        ) {
+                            QrCodeImage(url = qrPairingUrl.orEmpty(), sizeDp = 176)
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                "1. Point your phone camera at the QR code.",
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                "2. Sign in or create an account with any email at jogatv-sync.web.app.",
+                                color = Color.LightGray,
+                                fontSize = 13.sp
+                            )
+                            Text(
+                                "3. Tap 'Approve & Link TV' — this TV signs in and syncs automatically!",
+                                color = Color.LightGray,
+                                fontSize = 13.sp
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    color = AccentGreen,
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "Waiting for approval...",
+                                    color = AccentGreen,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (showEmailDialog) {
+                    Button(
+                        onClick = {
+                            onSignInCloud(emailInput, passInput, createAccountMode)
+                            showEmailDialog = false
+                        },
+                        enabled = !isCloudSyncing,
+                        colors = ButtonDefaults.buttonColors(containerColor = AccentGreen, contentColor = Color.Black)
+                    ) {
+                        Text(if (createAccountMode) "Create & Sync" else "Sign In & Sync", fontWeight = FontWeight.Bold)
+                    }
+                } else {
+                    TextButton(
+                        onClick = {
+                            onCancelQrPairing()
+                            showEmailDialog = true
+                        }
+                    ) {
+                        Text("Type Email on TV", color = FocusCyan)
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    modifier = Modifier.focusRequester(cancelFocus),
+                    onClick = {
+                        onCancelQrPairing()
+                        showEmailDialog = false
+                    }
+                ) {
+                    Text("Close", color = MutedText)
+                }
+            }
+        )
+    }
 
     Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-        // Left: Add Source Form
+        // Left: Cloud Account Sync + Add Source Form
         Card(
             modifier = Modifier.weight(1f),
             colors = CardDefaults.cardColors(containerColor = CardDark),
@@ -2357,7 +2520,7 @@ fun SourcesScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Add IPTV Source", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text("Settings & Sync", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Color.White)
                     FilterChipButton(
                         label = "v$currentVersion • Check Update",
                         selected = false,
@@ -2365,29 +2528,114 @@ fun SourcesScreen(
                         onClick = onCheckUpdates
                     )
                 }
+
+                // Cloud Account Sync Card (Firebase Auth + Firestore + Hosted Web Portal)
+                Spacer(Modifier.height(10.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            color = if (cloudEmail != null) AccentGreen.copy(alpha = 0.13f) else Color(0xFF10253A),
+                            shape = RoundedCornerShape(10.dp)
+                        )
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (cloudEmail != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "✓ Cloud Sync Active",
+                                    color = AccentGreen,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = cloudEmail,
+                                    color = Color.White,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "Edit anywhere: jogatv-sync.web.app",
+                                    color = FocusCyan,
+                                    fontSize = 12.sp
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChipButton(
+                                    label = if (isCloudSyncing) "Syncing..." else "Sync Now",
+                                    selected = true,
+                                    icon = Icons.Default.Refresh,
+                                    onClick = { if (!isCloudSyncing) onSyncCloudNow() }
+                                )
+                                FilterChipButton(
+                                    label = "Sign Out",
+                                    selected = false,
+                                    onClick = onSignOutCloud
+                                )
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Cloud Sync (All TVs & Web)",
+                                    color = Color.White,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Sync playlists, leagues, teams & channels via jogatv-sync.web.app",
+                                    color = MutedText,
+                                    fontSize = 12.sp
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            FilterChipButton(
+                                label = "Scan QR to Sign In",
+                                selected = true,
+                                onClick = onStartQrPairing
+                            )
+                        }
+                    }
+                    if (!cloudSyncStatus.isNullOrBlank()) {
+                        Text(text = cloudSyncStatus, color = FocusCyan, fontSize = 12.sp)
+                    }
+                }
+
                 if (webConsoleUrl.isNotBlank()) {
                     Spacer(Modifier.height(8.dp))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(FocusCyan.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
+                            .background(FocusCyan.copy(alpha = 0.10f), RoundedCornerShape(10.dp))
                             .padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        QrCodeImage(url = webConsoleUrl, sizeDp = 88)
+                        QrCodeImage(url = webConsoleUrl, sizeDp = 76)
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Scan to open Web Console",
+                                text = "Local Wi-Fi Web Console",
                                 color = Color.White,
-                                fontSize = 14.sp,
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold
                             )
                             Spacer(Modifier.height(2.dp))
                             Text(
                                 text = webConsoleUrl,
                                 color = FocusCyan,
-                                fontSize = 13.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
@@ -2734,7 +2982,7 @@ fun TvTextField(
 fun QrCodeImage(url: String, sizeDp: Int = 96) {
     val bitmap = remember(url) {
         runCatching {
-            val size = 256
+            val size = 512
             val bitMatrix = com.google.zxing.qrcode.QRCodeWriter()
                 .encode(url, com.google.zxing.BarcodeFormat.QR_CODE, size, size)
             val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.RGB_565)

@@ -7,6 +7,9 @@ import com.soccertv.app.data.AppUpdateInfo
 import com.soccertv.app.data.AppUpdater
 import com.soccertv.app.data.Channel
 import com.soccertv.app.data.ChannelMatcher
+import com.soccertv.app.data.CloudProfile
+import com.soccertv.app.data.CloudSession
+import com.soccertv.app.data.CloudSyncRepository
 import com.soccertv.app.data.MatchLineups
 import com.soccertv.app.data.MatchedChannel
 import com.soccertv.app.data.PlaylistRepository
@@ -14,8 +17,10 @@ import com.soccertv.app.data.PlaylistSource
 import com.soccertv.app.data.ScheduleSource
 import com.soccertv.app.data.SoccerMatch
 import com.soccertv.app.data.SoccerScheduleRepository
+import com.soccertv.app.data.SourceType
 import com.soccertv.app.data.WebConsoleServer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -63,7 +68,11 @@ data class MainUiState(
     val matchLineups: MatchLineups? = null,
     val isLoadingLineups: Boolean = false,
     val isSyncingSource: Boolean = false,
-    val statusMessage: String? = null
+    val statusMessage: String? = null,
+    val cloudEmail: String? = null,
+    val isCloudSyncing: Boolean = false,
+    val cloudSyncStatus: String? = null,
+    val qrPairingUrl: String? = null
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -71,12 +80,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val playlistRepo = PlaylistRepository(application)
     private val scheduleRepo = SoccerScheduleRepository()
     private val appUpdater = AppUpdater(application)
+    private val cloudSync = CloudSyncRepository(application)
 
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
     @Volatile
     private var indexedChannels: List<ChannelMatcher.IndexedChannel> = emptyList()
+
+    @Volatile
+    private var currentSession: CloudSession? = null
+
+    private var pairingJob: Job? = null
 
     private val webConsole = WebConsoleServer(
         port = 8888,
@@ -182,11 +197,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     selectedLeagueFilter = nextFilter
                 )
             }
+            pushCurrentStateToCloud()
         }
     }
 
     override fun onCleared() {
         super.onCleared()
+        pairingJob?.cancel()
         webConsole.stop()
     }
 
@@ -219,6 +236,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val favs = playlistRepo.getFavoriteTeams()
             val favLeagues = playlistRepo.getFavoriteLeagues()
             val favChannels = playlistRepo.getFavoriteChannels()
+            val savedSession = cloudSync.getSavedSession()
+            currentSession = savedSession
 
             indexedChannels = withContext(Dispatchers.Default) {
                 ChannelMatcher.buildIndex(channels)
@@ -235,10 +254,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     selectedLeagueFilter = if (favLeagues.isNotEmpty()) "MY_LEAGUES" else "ALL",
                     webConsoleUrl = "http://$consoleIp:8888",
                     currentVersion = appUpdater.getCurrentVersionName(),
+                    cloudEmail = savedSession?.email,
                     isInitializing = false
                 )
             }
             loadMatches(_uiState.value.selectedDate)
+            if (savedSession != null) {
+                syncWithCloud(mergeLocal = false, silent = true)
+            }
             launch {
                 val apiTeams = runCatching { scheduleRepo.fetchAllTeams() }.getOrDefault(emptyList())
                 if (apiTeams.isNotEmpty()) {
@@ -358,6 +381,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val updated = playlistRepo.toggleFavoriteTeam(teamName)
             _uiState.update { it.copy(favoriteTeams = updated) }
+            pushCurrentStateToCloud()
         }
     }
 
@@ -374,6 +398,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     if (it.selectedMatch?.id == openMatch.id) it.copy(matchedChannels = matched) else it
                 }
             }
+            pushCurrentStateToCloud()
         }
     }
 
@@ -391,6 +416,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     selectedLeagueFilter = nextFilter
                 )
             }
+            pushCurrentStateToCloud()
         }
     }
 
@@ -416,6 +442,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         statusMessage = "Loaded ${src.channelCount} channels from ${src.name}"
                     )
                 }
+                pushCurrentStateToCloud()
             }.onFailure { err ->
                 _uiState.update {
                     it.copy(
@@ -449,6 +476,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         statusMessage = "Loaded ${src.channelCount} channels from ${src.name}"
                     )
                 }
+                pushCurrentStateToCloud()
             }.onFailure { err ->
                 _uiState.update {
                     it.copy(
@@ -504,6 +532,257 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     statusMessage = "Playlist removed"
                 )
             }
+            pushCurrentStateToCloud()
         }
+    }
+
+    fun startQrPairing() {
+        pairingJob?.cancel()
+        val pairing = cloudSync.createPairingSession()
+        _uiState.update {
+            it.copy(
+                qrPairingUrl = pairing.qrUrl,
+                cloudSyncStatus = "Scan the QR code with your phone to sign in."
+            )
+        }
+        pairingJob = viewModelScope.launch {
+            val deadline = System.currentTimeMillis() + 5 * 60_000L
+            while (isActive && System.currentTimeMillis() < deadline) {
+                val session = cloudSync.pollPairingOnce(pairing)
+                if (session != null) {
+                    currentSession = session
+                    _uiState.update {
+                        it.copy(
+                            qrPairingUrl = null,
+                            cloudEmail = session.email,
+                            cloudSyncStatus = "Signed in as ${session.email}. Syncing..."
+                        )
+                    }
+                    syncWithCloud(mergeLocal = true, silent = false)
+                    return@launch
+                }
+                delay(2500L)
+            }
+            _uiState.update {
+                it.copy(
+                    qrPairingUrl = null,
+                    cloudSyncStatus = "QR code expired. Click 'Scan QR to Sign In' to generate a fresh code."
+                )
+            }
+        }
+    }
+
+    fun cancelQrPairing() {
+        pairingJob?.cancel()
+        pairingJob = null
+        _uiState.update { it.copy(qrPairingUrl = null) }
+    }
+
+    fun signInCloud(email: String, password: String, isSignUp: Boolean) {
+        if (email.isBlank() || password.length < 6) {
+            _uiState.update { it.copy(cloudSyncStatus = "Enter a valid email and a password (6+ chars).") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCloudSyncing = true, cloudSyncStatus = if (isSignUp) "Creating account..." else "Signing in...") }
+            val result = if (isSignUp) {
+                cloudSync.signUpWithEmail(email, password)
+            } else {
+                cloudSync.signInWithEmail(email, password)
+            }
+            result.onSuccess { session ->
+                pairingJob?.cancel()
+                currentSession = session
+                _uiState.update {
+                    it.copy(
+                        qrPairingUrl = null,
+                        cloudEmail = session.email,
+                        isCloudSyncing = false,
+                        cloudSyncStatus = "Signed in as ${session.email}. Syncing..."
+                    )
+                }
+                syncWithCloud(mergeLocal = true, silent = false)
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isCloudSyncing = false,
+                        cloudSyncStatus = err.message ?: "Sign-in failed."
+                    )
+                }
+            }
+        }
+    }
+
+    fun signOutCloud() {
+        pairingJob?.cancel()
+        viewModelScope.launch {
+            cloudSync.signOut()
+            currentSession = null
+            _uiState.update {
+                it.copy(
+                    cloudEmail = null,
+                    qrPairingUrl = null,
+                    isCloudSyncing = false,
+                    cloudSyncStatus = "Signed out of cloud sync."
+                )
+            }
+        }
+    }
+
+    fun syncNow() {
+        syncWithCloud(mergeLocal = false, silent = false)
+    }
+
+    private fun syncWithCloud(mergeLocal: Boolean, silent: Boolean) {
+        val session = currentSession ?: return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isCloudSyncing = true,
+                    cloudSyncStatus = if (silent) it.cloudSyncStatus else "Syncing with cloud..."
+                )
+            }
+            val fetchRes = cloudSync.fetchProfile(session)
+            fetchRes.onSuccess { cloudProfile ->
+                val localSources = playlistRepo.getSources()
+                val localChannels = playlistRepo.getChannels()
+                val localTeams = playlistRepo.getFavoriteTeams()
+                val localLeagues = playlistRepo.getFavoriteLeagues()
+                val localFavChannels = playlistRepo.getFavoriteChannels()
+
+                if (cloudProfile == null) {
+                    // Brand-new cloud account: upload current local TV config
+                    val nameMap = buildFavChannelNames(localChannels, localFavChannels)
+                    val initial = CloudProfile(
+                        email = session.email,
+                        updatedAtMs = System.currentTimeMillis(),
+                        sources = localSources,
+                        favoriteLeagues = localLeagues,
+                        favoriteTeams = localTeams,
+                        favoriteChannels = localFavChannels,
+                        favoriteChannelNames = nameMap
+                    )
+                    cloudSync.pushProfile(session, initial)
+                    val nowStr = LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a"))
+                    _uiState.update {
+                        it.copy(
+                            isCloudSyncing = false,
+                            cloudSyncStatus = "Uploaded to cloud at $nowStr"
+                        )
+                    }
+                    return@onSuccess
+                }
+
+                val targetSources = if (mergeLocal) {
+                    mergeSources(cloudProfile.sources, localSources)
+                } else {
+                    cloudProfile.sources
+                }
+                val targetLeagues = if (mergeLocal) cloudProfile.favoriteLeagues + localLeagues else cloudProfile.favoriteLeagues
+                val targetTeams = if (mergeLocal) cloudProfile.favoriteTeams + localTeams else cloudProfile.favoriteTeams
+                val targetFavChannels = if (mergeLocal) cloudProfile.favoriteChannels + localFavChannels else cloudProfile.favoriteChannels
+
+                playlistRepo.saveFavoriteLeagues(targetLeagues)
+                playlistRepo.saveFavoriteTeams(targetTeams)
+                playlistRepo.saveFavoriteChannels(targetFavChannels)
+                val (syncedSources, syncedChannels) = playlistRepo.applyCloudSources(targetSources)
+
+                indexedChannels = withContext(Dispatchers.Default) {
+                    ChannelMatcher.buildIndex(syncedChannels)
+                }
+
+                if (mergeLocal) {
+                    val mergedNames = cloudProfile.favoriteChannelNames + buildFavChannelNames(syncedChannels, targetFavChannels)
+                    cloudSync.pushProfile(
+                        session,
+                        CloudProfile(
+                            email = session.email,
+                            updatedAtMs = System.currentTimeMillis(),
+                            sources = syncedSources,
+                            favoriteLeagues = targetLeagues,
+                            favoriteTeams = targetTeams,
+                            favoriteChannels = targetFavChannels,
+                            favoriteChannelNames = mergedNames
+                        )
+                    )
+                }
+
+                val nowStr = LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a"))
+                _uiState.update { state ->
+                    val nextFilter = when {
+                        targetLeagues.isNotEmpty() && state.selectedLeagueFilter == "ALL" -> "MY_LEAGUES"
+                        targetLeagues.isEmpty() && state.selectedLeagueFilter == "MY_LEAGUES" -> "ALL"
+                        else -> state.selectedLeagueFilter
+                    }
+                    state.copy(
+                        sources = syncedSources,
+                        channels = syncedChannels,
+                        favoriteLeagues = targetLeagues,
+                        favoriteTeams = targetTeams,
+                        favoriteChannels = targetFavChannels,
+                        selectedLeagueFilter = nextFilter,
+                        isCloudSyncing = false,
+                        cloudSyncStatus = "Synced at $nowStr (${syncedSources.size} playlists, ${syncedChannels.size} ch)"
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isCloudSyncing = false,
+                        cloudSyncStatus = if (silent) it.cloudSyncStatus else "Sync failed: ${err.message}"
+                    )
+                }
+            }
+        }
+    }
+
+    private fun pushCurrentStateToCloud() {
+        val session = currentSession ?: return
+        viewModelScope.launch {
+            val sources = playlistRepo.getSources()
+            val channels = playlistRepo.getChannels()
+            val favLeagues = playlistRepo.getFavoriteLeagues()
+            val favTeams = playlistRepo.getFavoriteTeams()
+            val favChannels = playlistRepo.getFavoriteChannels()
+            val nameMap = buildFavChannelNames(channels, favChannels)
+            val profile = CloudProfile(
+                email = session.email,
+                updatedAtMs = System.currentTimeMillis(),
+                sources = sources,
+                favoriteLeagues = favLeagues,
+                favoriteTeams = favTeams,
+                favoriteChannels = favChannels,
+                favoriteChannelNames = nameMap
+            )
+            cloudSync.pushProfile(session, profile).onSuccess {
+                val nowStr = LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a"))
+                _uiState.update { it.copy(cloudSyncStatus = "Saved to cloud at $nowStr") }
+            }
+        }
+    }
+
+    private fun mergeSources(cloud: List<PlaylistSource>, local: List<PlaylistSource>): List<PlaylistSource> {
+        val out = ArrayList<PlaylistSource>(cloud)
+        for (ls in local) {
+            val exists = out.any { cs ->
+                cs.id == ls.id ||
+                    (cs.type == SourceType.XTREAM && ls.type == SourceType.XTREAM &&
+                        cs.serverUrl.equals(ls.serverUrl, ignoreCase = true) &&
+                        cs.username.equals(ls.username, ignoreCase = true)) ||
+                    (cs.type == SourceType.M3U && ls.type == SourceType.M3U &&
+                        cs.m3uUrl.equals(ls.m3uUrl, ignoreCase = true))
+            }
+            if (!exists) out.add(ls)
+        }
+        return out
+    }
+
+    private fun buildFavChannelNames(channels: List<Channel>, favIds: Set<String>): Map<String, String> {
+        if (favIds.isEmpty()) return emptyMap()
+        val out = HashMap<String, String>(favIds.size)
+        for (ch in channels) {
+            if (ch.id in favIds) out[ch.id] = ch.name
+        }
+        return out
     }
 }

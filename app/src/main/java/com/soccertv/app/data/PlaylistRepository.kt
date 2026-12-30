@@ -196,6 +196,56 @@ class PlaylistRepository(private val context: Context) {
         saveChannels(getChannels().filterNot { it.sourceId == sourceId })
     }
 
+    suspend fun saveFavoriteTeams(teams: Set<String>) = withContext(Dispatchers.IO) {
+        favoritesFile.writeText(json.encodeToString(teams))
+    }
+
+    suspend fun saveFavoriteLeagues(leagues: Set<String>) = withContext(Dispatchers.IO) {
+        favoriteLeaguesFile.writeText(json.encodeToString(leagues))
+    }
+
+    suspend fun saveFavoriteChannels(channelIds: Set<String>) = withContext(Dispatchers.IO) {
+        favoriteChannelsFile.writeText(json.encodeToString(channelIds))
+    }
+
+    suspend fun applyCloudSources(
+        cloudSources: List<PlaylistSource>
+    ): Pair<List<PlaylistSource>, List<Channel>> = withContext(Dispatchers.IO) {
+        val existingChannelsBySource = getChannels().groupBy { it.sourceId }
+        val finalSources = ArrayList<PlaylistSource>(cloudSources.size)
+        val finalChannels = ArrayList<Channel>()
+
+        for (src in cloudSources) {
+            val cached = existingChannelsBySource[src.id]
+            if (!cached.isNullOrEmpty()) {
+                finalChannels.addAll(cached)
+                finalSources.add(src.copy(channelCount = cached.size))
+            } else {
+                val fetched = runCatching {
+                    when (src.type) {
+                        SourceType.XTREAM -> fetchXtreamChannels(
+                            src.id,
+                            normalizeServerUrl(src.serverUrl),
+                            src.username.trim(),
+                            src.password.trim()
+                        )
+                        SourceType.M3U -> fetchM3uChannels(src.id, src.m3uUrl.trim())
+                    }
+                }.getOrDefault(emptyList())
+                finalChannels.addAll(fetched)
+                finalSources.add(
+                    src.copy(
+                        lastSyncedMs = if (fetched.isNotEmpty()) System.currentTimeMillis() else src.lastSyncedMs,
+                        channelCount = fetched.size
+                    )
+                )
+            }
+        }
+        saveSources(finalSources)
+        saveChannels(finalChannels)
+        finalSources to finalChannels
+    }
+
     private fun normalizeServerUrl(raw: String): String {
         var url = raw.trim().trimEnd('/')
         if (!url.startsWith("http://", ignoreCase = true) &&

@@ -1,0 +1,184 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structures
+// for JogaTV (Android TV / Fire TV app + Firebase Hosting web portal):
+//
+// Collection: users
+// Document ID: {userId} (must match Firebase Auth UID)
+// Access: Single-document get/create/update/delete by owner only. Never list.
+// Fields:
+//   - email: string (required, size <= 256, empty or valid email format) - user email
+//   - updatedAtMs: int (required, >= 0) - last sync timestamp in epoch ms
+//   - sources: list (required, size <= 25) - synced playlist source objects
+//   - favoriteLeagues: list (required, size <= 200) - favorite league codes
+//   - favoriteTeams: list (required, size <= 500) - favorite team identifiers
+//   - favoriteChannels: list (required, size <= 500) - favorite channel IDs
+//   - favoriteChannelNames: map (optional, size <= 500) - channelId -> display name
+//
+// Collection: tv_pairings
+// Document ID: {pairingCode} (high-entropy lowercase alphanumeric token, 24-64 chars)
+// Access:
+//   - create: authenticated user only, uid must equal request.auth.uid
+//   - get: allowed with valid high-entropy pairingCode while doc exists and is unexpired
+//          (payload is AES-256-GCM ciphertext; key lives only in QR URL fragment)
+//   - list: never allowed
+//   - update: never allowed (immutable ephemeral handoff)
+//   - delete: authenticated owner only (resource.data.uid == request.auth.uid)
+// Fields:
+//   - uid: string (required, immutable, == request.auth.uid, size 1..128)
+//   - ciphertext: string (required, immutable, size 16..8192) - AES-256-GCM payload
+//   - iv: string (required, immutable, size 12..64) - initialization vector
+//   - expiresAtMs: int (required, immutable, > request.time.toMillis() && <= request.time.toMillis() + 600000)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request is from an authenticated user
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the path-scoped resource
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Check if the authenticated user owns the existing document via its uid field
+    function isDocOwner() {
+      return isAuthenticated() &&
+             resource != null &&
+             request.auth.uid == resource.data.uid;
+    }
+
+    // Verify uid matches authenticated caller on create
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+             request.resource.data.uid == request.auth.uid;
+    }
+
+    // Validate required fields exist on the resulting document
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that the document contains only allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate that a list is a list and enforces size limits
+    function isValidList(listData, maxSize) {
+      return listData is list && listData.size() <= maxSize;
+    }
+
+    // Validate basic email format
+    function isValidEmail(email) {
+      return email is string &&
+             email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    // Validate high-entropy pairing code format (24-64 lowercase alphanumeric chars)
+    function isValidPairingCode(pairingCode) {
+      return pairingCode is string &&
+             pairingCode.matches('^[a-z0-9]{24,64}$');
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    // Validate /users/{userId} profile document on both create and update
+    function isValidUserProfile(data) {
+      return hasOnlyAllowedFields([
+               'email',
+               'updatedAtMs',
+               'sources',
+               'favoriteLeagues',
+               'favoriteTeams',
+               'favoriteChannels',
+               'favoriteChannelNames'
+             ]) &&
+             hasRequiredFields([
+               'email',
+               'updatedAtMs',
+               'sources',
+               'favoriteLeagues',
+               'favoriteTeams',
+               'favoriteChannels'
+             ]) &&
+             data.email is string &&
+             data.email.size() <= 256 &&
+             (data.email.size() == 0 || isValidEmail(data.email)) &&
+             data.updatedAtMs is int &&
+             data.updatedAtMs >= 0 &&
+             isValidList(data.sources, 25) &&
+             isValidList(data.favoriteLeagues, 200) &&
+             isValidList(data.favoriteTeams, 500) &&
+             isValidList(data.favoriteChannels, 500) &&
+             (!('favoriteChannelNames' in data) ||
+              (data.favoriteChannelNames is map && data.favoriteChannelNames.size() <= 500));
+    }
+
+    // Validate /tv_pairings/{pairingCode} document on create
+    function isValidTvPairing(data) {
+      return hasOnlyAllowedFields(['uid', 'ciphertext', 'iv', 'expiresAtMs']) &&
+             hasRequiredFields(['uid', 'ciphertext', 'iv', 'expiresAtMs']) &&
+             data.uid is string &&
+             data.uid == request.auth.uid &&
+             data.uid.size() > 0 &&
+             data.uid.size() <= 128 &&
+             data.ciphertext is string &&
+             data.ciphertext.size() >= 16 &&
+             data.ciphertext.size() <= 8192 &&
+             data.iv is string &&
+             data.iv.size() >= 12 &&
+             data.iv.size() <= 64 &&
+             data.expiresAtMs is int &&
+             data.expiresAtMs > request.time.toMillis() &&
+             data.expiresAtMs <= request.time.toMillis() + 600000;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Private per-user profile & IPTV sync data (contains PII and playlist credentials)
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) && isValidUserProfile(request.resource.data);
+      allow update: if isOwner(userId) && isValidUserProfile(request.resource.data);
+      allow delete: if isOwner(userId);
+    }
+
+    // Ephemeral E2E-encrypted QR handoff documents (phone -> TV)
+    match /tv_pairings/{pairingCode} {
+      allow get: if isValidPairingCode(pairingCode) &&
+                    resource != null &&
+                    resource.data.expiresAtMs is int &&
+                    resource.data.expiresAtMs > request.time.toMillis();
+      allow list: if false;
+      allow create: if isAuthenticated() &&
+                       isValidPairingCode(pairingCode) &&
+                       uidUnchanged() &&
+                       isValidTvPairing(request.resource.data);
+      allow update: if false;
+      allow delete: if isDocOwner();
+    }
+
+    // Default deny-all fallback for any other path or subcollection
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
