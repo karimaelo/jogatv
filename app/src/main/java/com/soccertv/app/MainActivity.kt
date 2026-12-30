@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -1351,11 +1352,14 @@ fun FilterChipButton(
         }
     ) {
         Row(
-            modifier = Modifier.padding(
-                horizontal = if (label.isBlank()) 11.dp else 14.dp,
-                vertical = 8.dp
-            ),
-            verticalAlignment = Alignment.CenterVertically
+            modifier = Modifier
+                .heightIn(min = 36.dp)
+                .padding(
+                    horizontal = if (label.isBlank()) 10.dp else 14.dp,
+                    vertical = 8.dp
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
         ) {
             if (icon != null) {
                 Icon(
@@ -1964,8 +1968,11 @@ fun MatchDetailScreen(
 
         Spacer(Modifier.height(14.dp))
 
-        // Favorite Team Toggles + Optional Search Toggle
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Favorite Team Toggles + Channels / Lineups / Search
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             val homeFav = match.homeTeam in favoriteTeams || match.homeKey in favoriteTeams
             val awayFav = match.awayTeam in favoriteTeams || match.awayKey in favoriteTeams
             FilterChipButton(
