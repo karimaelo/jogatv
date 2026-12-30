@@ -2053,6 +2053,8 @@ fun FavoritesScreen(
     onMatchClick: (SoccerMatch) -> Unit
 ) {
     var showTeamPicker by remember { mutableStateOf(false) }
+    var showTeamsDropdown by remember { mutableStateOf(false) }
+    var selectedTeamFilter by remember { mutableStateOf<String?>(null) }
     var teamSearch by remember { mutableStateOf("") }
     val datePrefix = remember(selectedDate) {
         val today = LocalDate.now()
@@ -2063,11 +2065,21 @@ fun FavoritesScreen(
             else -> selectedDate.format(DateTimeFormatter.ofPattern("EEE M/d"))
         }
     }
+    val sortedFavTeams = remember(favoriteTeams) { favoriteTeams.toList().sorted() }
+    LaunchedEffect(favoriteTeams) {
+        if (selectedTeamFilter != null && selectedTeamFilter !in favoriteTeams) {
+            selectedTeamFilter = null
+        }
+    }
     val allTeamsInSchedule = remember(matches, allTeams, favoriteTeams) {
         val fromMatches = matches.flatMap { listOf(it.homeTeam, it.awayTeam) }
-        (fromMatches + allTeams + com.soccertv.app.data.KnownTeams.popularTeams + favoriteTeams).distinct().sorted()
+        val all = (fromMatches + allTeams + com.soccertv.app.data.KnownTeams.popularTeams + favoriteTeams).distinct().sorted()
+        // Show favorited teams first for quick management
+        val favs = all.filter { it in favoriteTeams }
+        val rest = all.filter { it !in favoriteTeams }
+        favs + rest
     }
-    val favMatches = remember(matches, favoriteTeams) {
+    val allFavMatches = remember(matches, favoriteTeams) {
         matches.filter {
             it.homeTeam in favoriteTeams ||
                 it.awayTeam in favoriteTeams ||
@@ -2075,50 +2087,146 @@ fun FavoritesScreen(
                 it.awayKey in favoriteTeams
         }
     }
+    val displayedMatches = remember(allFavMatches, selectedTeamFilter) {
+        val sel = selectedTeamFilter
+        if (sel == null) allFavMatches
+        else allFavMatches.filter {
+            it.homeTeam == sel || it.awayTeam == sel || it.homeKey == sel || it.awayKey == sel
+        }
+    }
+
+    if (showTeamsDropdown) {
+        val firstItemFocus = remember { FocusRequester() }
+        LaunchedEffect(Unit) {
+            delay(40)
+            runCatching { firstItemFocus.requestFocus() }
+        }
+        AlertDialog(
+            onDismissRequest = { showTeamsDropdown = false },
+            containerColor = CardDark,
+            title = {
+                Text(
+                    "My Favorite Teams (${sortedFavTeams.size})",
+                    color = Color.White,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                LazyColumn(
+                    modifier = Modifier.height(320.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    item(key = "all_my_teams") {
+                        LeagueMenuOptionRow(
+                            label = "★ All Favorite Teams",
+                            logoUrl = "",
+                            count = allFavMatches.size,
+                            selected = selectedTeamFilter == null,
+                            modifier = Modifier.focusRequester(firstItemFocus),
+                            onClick = {
+                                selectedTeamFilter = null
+                                showTeamsDropdown = false
+                            }
+                        )
+                    }
+                    items(sortedFavTeams, key = { "fav_tm_$it" }) { team ->
+                        val teamMatchCount = allFavMatches.count {
+                            it.homeTeam == team || it.awayTeam == team || it.homeKey == team || it.awayKey == team
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            LeagueMenuOptionRow(
+                                label = "★ $team",
+                                logoUrl = "",
+                                count = if (teamMatchCount > 0) teamMatchCount else null,
+                                selected = selectedTeamFilter == team,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    selectedTeamFilter = team
+                                    showTeamsDropdown = false
+                                }
+                            )
+                            var delFocused by remember { mutableStateOf(false) }
+                            Surface(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .onFocusChanged { delFocused = it.isFocused }
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onToggleFavorite(team) }
+                                    .focusable(),
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (delFocused) LiveRed.copy(alpha = 0.25f) else BgDark,
+                                border = BorderStroke(
+                                    width = if (delFocused) 2.dp else 1.dp,
+                                    color = if (delFocused) LiveRed else Color(0xFF243044)
+                                )
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.Delete,
+                                        contentDescription = "Remove $team",
+                                        tint = LiveRed,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showTeamsDropdown = false }) {
+                    Text("Close", color = MutedText)
+                }
+            }
+        )
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Header Row
+        // Single compact header row (matches MatchesScreen dropdown style)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Favorite Teams (${favoriteTeams.size})",
-                fontSize = 22.sp,
+                text = if (showTeamPicker) {
+                    "Manage Favorite Teams (${favoriteTeams.size})"
+                } else {
+                    "Favorite Team Matches (${displayedMatches.size})"
+                },
+                fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White
             )
-            FilterChipButton(
-                label = if (showTeamPicker) "Show Matches (${favMatches.size})" else "Add / Manage Teams",
-                selected = showTeamPicker,
-                icon = if (showTeamPicker) Icons.Default.SportsSoccer else Icons.Default.Add,
-                onClick = { showTeamPicker = !showTeamPicker }
-            )
-        }
-
-        Spacer(Modifier.height(10.dp))
-
-        // Full-width horizontal Favorite Team chips (nothing cut off!)
-        if (favoriteTeams.isEmpty()) {
-            Text(
-                "No favorite teams yet. Click 'Add / Manage Teams' to star your favorite clubs.",
-                color = MutedText,
-                fontSize = 14.sp
-            )
-        } else {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(favoriteTeams.toList().sorted()) { team ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (!showTeamPicker && favoriteTeams.isNotEmpty()) {
+                    val dropdownLabel = if (selectedTeamFilter != null) {
+                        "★ $selectedTeamFilter ▾"
+                    } else {
+                        "★ My Teams (${favoriteTeams.size}) ▾"
+                    }
                     FilterChipButton(
-                        label = "★ $team  ✕",
+                        label = dropdownLabel,
                         selected = true,
-                        onClick = { onToggleFavorite(team) }
+                        onClick = { showTeamsDropdown = true }
                     )
                 }
+                FilterChipButton(
+                    label = if (showTeamPicker) "Show Matches (${displayedMatches.size})" else "Add / Manage Teams",
+                    selected = showTeamPicker,
+                    icon = if (showTeamPicker) Icons.Default.SportsSoccer else Icons.Default.Add,
+                    onClick = { showTeamPicker = !showTeamPicker }
+                )
             }
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(14.dp))
 
         if (showTeamPicker) {
             TvTextField(
@@ -2131,7 +2239,7 @@ fun FavoritesScreen(
             Spacer(Modifier.height(12.dp))
 
             val filteredTeams = remember(teamSearch, allTeamsInSchedule) {
-                if (teamSearch.isBlank()) allTeamsInSchedule.take(40)
+                if (teamSearch.isBlank()) allTeamsInSchedule.take(60)
                 else allTeamsInSchedule.filter { it.contains(teamSearch, ignoreCase = true) }.take(60)
             }
 
@@ -2186,17 +2294,19 @@ fun FavoritesScreen(
                 }
             }
         } else {
-            Text(
-                text = "Favorite Team Matches (${favMatches.size})",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                color = AccentGreen
-            )
-            Spacer(Modifier.height(12.dp))
-            if (favMatches.isEmpty()) {
+            if (favoriteTeams.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        "No matches today for your favorited teams.",
+                        "No favorite teams yet. Click '+ Add / Manage Teams' to star your favorite clubs.",
+                        color = MutedText,
+                        fontSize = 15.sp
+                    )
+                }
+            } else if (displayedMatches.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        if (selectedTeamFilter != null) "No matches today for $selectedTeamFilter."
+                        else "No matches today for your favorited teams.",
                         color = MutedText,
                         fontSize = 15.sp
                     )
@@ -2208,7 +2318,7 @@ fun FavoritesScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     contentPadding = PaddingValues(start = 4.dp, top = 4.dp, end = 4.dp, bottom = 24.dp)
                 ) {
-                    items(favMatches, key = { it.id }) { match ->
+                    items(displayedMatches, key = { it.id }) { match ->
                         MatchCard(
                             match = match,
                             isHomeFav = match.homeTeam in favoriteTeams || match.homeKey in favoriteTeams,
