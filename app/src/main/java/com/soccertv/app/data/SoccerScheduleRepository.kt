@@ -57,7 +57,7 @@ class SoccerScheduleRepository {
         LeagueSpec("sco.1", "Scottish Premiership")
     )
 
-    suspend fun fetchAllTeams(): List<String> = withContext(Dispatchers.IO) {
+    suspend fun fetchAllTeamsWithLogos(): Map<String, String> = withContext(Dispatchers.IO) {
         val deferred = leagues.map { league ->
             async {
                 runCatching {
@@ -67,24 +67,70 @@ class SoccerScheduleRepository {
                         .header("User-Agent", "JogaTV/1.0")
                         .build()
                     val body = client.newCall(request).execute().use { resp ->
-                        if (!resp.isSuccessful) return@runCatching emptyList<String>()
-                        resp.body?.string() ?: return@runCatching emptyList<String>()
+                        if (!resp.isSuccessful) return@runCatching emptyList<Pair<String, String>>()
+                        resp.body?.string() ?: return@runCatching emptyList<Pair<String, String>>()
                     }
                     val root = json.parseToJsonElement(body).jsonObject
                     val teamsArr = root["sports"]?.jsonArray?.firstOrNull()?.jsonObject
                         ?.get("leagues")?.jsonArray?.firstOrNull()?.jsonObject
-                        ?.get("teams")?.jsonArray ?: return@runCatching emptyList<String>()
-                    teamsArr.mapNotNull { elem ->
-                        elem.jsonObject["team"]?.jsonObject?.get("displayName")?.jsonPrimitive?.contentOrNull
+                        ?.get("teams")?.jsonArray ?: return@runCatching emptyList<Pair<String, String>>()
+                    val pairs = mutableListOf<Pair<String, String>>()
+                    for (elem in teamsArr) {
+                        val teamObj = elem.jsonObject["team"]?.jsonObject ?: continue
+                        val displayName = teamObj["displayName"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                            ?: continue
+                        val logo = teamObj["logos"]?.jsonArray?.firstOrNull()?.jsonObject
+                            ?.get("href")?.jsonPrimitive?.contentOrNull.orEmpty()
+                        pairs.add(displayName to logo)
+                        val shortName = teamObj["shortDisplayName"]?.jsonPrimitive?.contentOrNull
+                        if (!shortName.isNullOrBlank() && shortName != displayName && logo.isNotBlank()) {
+                            pairs.add(shortName to logo)
+                        }
                     }
+                    pairs
                 }.getOrDefault(emptyList())
             }
         }
-        deferred.awaitAll()
-            .flatten()
-            .distinct()
-            .sorted()
+        val result = linkedMapOf<String, String>()
+        for ((name, logo) in deferred.awaitAll().flatten()) {
+            val existing = result[name]
+            if (existing.isNullOrBlank() || (logo.isNotBlank() && existing.isBlank())) {
+                result[name] = logo
+            }
+        }
+        // Common display-name aliases so KnownTeams names always resolve to ESPN logos
+        val aliases = mapOf(
+            "Inter Milan" to listOf("Internazionale", "Inter"),
+            "Atlético Madrid" to listOf("Atletico Madrid", "Atlético de Madrid"),
+            "AC Milan" to listOf("Milan"),
+            "AS Roma" to listOf("Roma"),
+            "Bayern Munich" to listOf("FC Bayern München", "Bayern"),
+            "Paris Saint-Germain" to listOf("PSG"),
+            "Inter Miami" to listOf("Inter Miami CF"),
+            "Wolverhampton Wanderers" to listOf("Wolves"),
+            "Tottenham Hotspur" to listOf("Tottenham"),
+            "Brighton & Hove Albion" to listOf("Brighton"),
+            "West Ham United" to listOf("West Ham"),
+            "Newcastle United" to listOf("Newcastle"),
+            "Nottingham Forest" to listOf("Nottm Forest"),
+            "AFC Bournemouth" to listOf("Bournemouth"),
+            "Sporting CP" to listOf("Sporting Lisbon"),
+            "FC Porto" to listOf("Porto")
+        )
+        for ((canonical, alts) in aliases) {
+            val found = result[canonical]?.takeIf { it.isNotBlank() }
+                ?: alts.firstNotNullOfOrNull { alt -> result[alt]?.takeIf { it.isNotBlank() } }
+            if (found != null) {
+                if (result[canonical].isNullOrBlank()) result[canonical] = found
+                for (alt in alts) {
+                    if (result[alt].isNullOrBlank()) result[alt] = found
+                }
+            }
+        }
+        result
     }
+
+    suspend fun fetchAllTeams(): List<String> = fetchAllTeamsWithLogos().keys.sorted()
 
     suspend fun fetchMatchesForDate(
         date: LocalDate,

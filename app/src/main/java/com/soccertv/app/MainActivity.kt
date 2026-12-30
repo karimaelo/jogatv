@@ -334,6 +334,7 @@ fun SoccerTvApp(viewModel: MainViewModel) {
 
     var navExpanded by remember { mutableStateOf(false) }
     val railWidth by animateDpAsState(targetValue = if (navExpanded) 230.dp else 76.dp, label = "railWidth")
+    val channelsFirstGroupFocus = remember { FocusRequester() }
 
     BackHandler {
         if (state.selectedTab != AppTab.MATCHES) {
@@ -381,12 +382,14 @@ fun SoccerTvApp(viewModel: MainViewModel) {
                     matches = state.matches,
                     selectedDate = state.selectedDate,
                     allTeams = state.allTeams,
+                    teamLogos = state.teamLogos,
                     onToggleFavorite = { viewModel.toggleFavoriteTeam(it) },
                     onMatchClick = { viewModel.openMatch(it) }
                 )
                 AppTab.CHANNELS -> AllChannelsScreen(
                     channels = state.channels,
                     favoriteChannels = state.favoriteChannels,
+                    firstGroupFocusRequester = channelsFirstGroupFocus,
                     onToggleFavoriteChannel = { viewModel.toggleFavoriteChannel(it) },
                     onPlayChannel = { ch, list, idx -> PlayerActivity.launch(context, ch.streamUrl, ch.name, list, idx) }
                 )
@@ -434,6 +437,16 @@ fun SoccerTvApp(viewModel: MainViewModel) {
                 .zIndex(2f)
                 .background(Color(0xFF070B14))
                 .onFocusChanged { navExpanded = it.hasFocus }
+                .onPreviewKeyEvent { keyEvent ->
+                    if (keyEvent.type == KeyEventType.KeyDown &&
+                        keyEvent.key == Key.DirectionRight &&
+                        state.selectedTab == AppTab.CHANNELS
+                    ) {
+                        val moved = runCatching { channelsFirstGroupFocus.requestFocus(); true }.getOrDefault(false)
+                        if (moved) return@onPreviewKeyEvent true
+                    }
+                    false
+                }
                 .padding(horizontal = 12.dp, vertical = 22.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
@@ -2049,6 +2062,7 @@ fun FavoritesScreen(
     matches: List<SoccerMatch>,
     selectedDate: LocalDate,
     allTeams: List<String>,
+    teamLogos: Map<String, String>,
     onToggleFavorite: (String) -> Unit,
     onMatchClick: (SoccerMatch) -> Unit
 ) {
@@ -2056,6 +2070,33 @@ fun FavoritesScreen(
     var showTeamsDropdown by remember { mutableStateOf(false) }
     var selectedTeamFilter by remember { mutableStateOf<String?>(null) }
     var teamSearch by remember { mutableStateOf("") }
+    val resolvedTeamLogos = remember(teamLogos, matches) {
+        val map = LinkedHashMap<String, String>(teamLogos)
+        for (m in matches) {
+            if (m.homeLogo.isNotBlank()) {
+                map.putIfAbsent(m.homeTeam, m.homeLogo)
+                if (m.homeKey.isNotBlank()) map.putIfAbsent(m.homeKey, m.homeLogo)
+            }
+            if (m.awayLogo.isNotBlank()) {
+                map.putIfAbsent(m.awayTeam, m.awayLogo)
+                if (m.awayKey.isNotBlank()) map.putIfAbsent(m.awayKey, m.awayLogo)
+            }
+        }
+        map
+    }
+    val lowerTeamLogos = remember(resolvedTeamLogos) {
+        resolvedTeamLogos.entries.associate { (k, v) -> k.lowercase() to v }
+    }
+    fun resolveLogo(teamName: String): String {
+        val exact = resolvedTeamLogos[teamName]
+        if (!exact.isNullOrBlank()) return exact
+        val lower = teamName.lowercase()
+        val lowerHit = lowerTeamLogos[lower]
+        if (!lowerHit.isNullOrBlank()) return lowerHit
+        return lowerTeamLogos.entries.firstOrNull { (k, v) ->
+            v.isNotBlank() && (k.contains(lower) || lower.contains(k))
+        }?.value ?: ""
+    }
     val datePrefix = remember(selectedDate) {
         val today = LocalDate.now()
         when (selectedDate) {
@@ -2134,14 +2175,15 @@ fun FavoritesScreen(
                         val teamMatchCount = allFavMatches.count {
                             it.homeTeam == team || it.awayTeam == team || it.homeKey == team || it.awayKey == team
                         }
+                        val teamLogo = resolveLogo(team)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             LeagueMenuOptionRow(
-                                label = "★ $team",
-                                logoUrl = "",
+                                label = if (teamLogo.isNotBlank()) team else "★ $team",
+                                logoUrl = teamLogo,
                                 count = if (teamMatchCount > 0) teamMatchCount else null,
                                 selected = selectedTeamFilter == team,
                                 modifier = Modifier.weight(1f),
@@ -2275,6 +2317,25 @@ fun FavoritesScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            val pickerLogo = resolveLogo(team)
+                            if (pickerLogo.isNotBlank()) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White)
+                                        .padding(2.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    AsyncImage(
+                                        model = pickerLogo,
+                                        contentDescription = team,
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Fit
+                                    )
+                                }
+                                Spacer(Modifier.width(10.dp))
+                            }
                             Text(
                                 text = team,
                                 color = Color.White,
@@ -2339,6 +2400,7 @@ fun FavoritesScreen(
 fun AllChannelsScreen(
     channels: List<Channel>,
     favoriteChannels: Set<String>,
+    firstGroupFocusRequester: FocusRequester = remember { FocusRequester() },
     onToggleFavoriteChannel: (String) -> Unit,
     onPlayChannel: (Channel, List<Channel>, Int) -> Unit
 ) {
@@ -2469,7 +2531,9 @@ fun AllChannelsScreen(
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(bottom = 8.dp, start = 4.dp)
                     )
+                    val groupListState = rememberLazyListState()
                     LazyColumn(
+                        state = groupListState,
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         contentPadding = PaddingValues(bottom = 20.dp)
                     ) {
@@ -2479,6 +2543,7 @@ fun AllChannelsScreen(
                                 count = favList.size,
                                 isFavoritesGroup = true,
                                 selected = selectedGroup == favKey,
+                                modifier = Modifier.focusRequester(firstGroupFocusRequester),
                                 onFocused = { selectedGroup = favKey },
                                 onClick = {
                                     selectedGroup = favKey
@@ -2570,12 +2635,13 @@ fun ChannelGroupRow(
     count: Int,
     isFavoritesGroup: Boolean,
     selected: Boolean,
+    modifier: Modifier = Modifier,
     onFocused: () -> Unit,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .onFocusChanged {
                 focused = it.isFocused

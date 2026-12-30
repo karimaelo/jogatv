@@ -55,6 +55,7 @@ data class MainUiState(
     val favoriteLeagues: Set<String> = emptySet(),
     val favoriteChannels: Set<String> = emptySet(),
     val allTeams: List<String> = emptyList(),
+    val teamLogos: Map<String, String> = emptyMap(),
     val lastRefreshedTime: String = "",
     val webConsoleUrl: String = "",
     val currentVersion: String = "1.0.0",
@@ -282,9 +283,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 syncWithCloud(mergeLocal = false, silent = true)
             }
             launch {
-                val apiTeams = runCatching { scheduleRepo.fetchAllTeams() }.getOrDefault(emptyList())
-                if (apiTeams.isNotEmpty()) {
-                    _uiState.update { it.copy(allTeams = apiTeams) }
+                val logosMap = runCatching { scheduleRepo.fetchAllTeamsWithLogos() }.getOrDefault(emptyMap())
+                if (logosMap.isNotEmpty()) {
+                    _uiState.update { state ->
+                        state.copy(
+                            allTeams = logosMap.keys.sorted(),
+                            teamLogos = state.teamLogos + logosMap.filterValues { it.isNotBlank() }
+                        )
+                    }
                 }
             }
         }

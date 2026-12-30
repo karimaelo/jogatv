@@ -54,9 +54,10 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
 
-    // Media3 ExoPlayer + FFmpeg decoder (same player architecture as TiviMate / StreamFC)
+    // Media3 ExoPlayer + GPU Effects + FFmpeg decoder (same player architecture as TiviMate / StreamFC)
     implementation("androidx.media3:media3-exoplayer:1.5.0")
     implementation("androidx.media3:media3-exoplayer-hls:1.5.0")
+    implementation("androidx.media3:media3-effect:1.5.0")
     implementation("androidx.media3:media3-ui:1.5.0")
     implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1")
 
