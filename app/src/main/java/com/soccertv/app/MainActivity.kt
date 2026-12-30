@@ -1602,8 +1602,8 @@ fun MatchCard(
                                 model = homeLogoReq,
                                 contentDescription = match.homeTeam,
                                 modifier = Modifier
-                                    .padding(top = 12.dp)
-                                    .size(46.dp),
+                                    .padding(top = 18.dp, bottom = 4.dp)
+                                    .size(42.dp),
                                 contentScale = ContentScale.Fit,
                                 onSuccess = { state ->
                                     if (sampledHomeCrest == null) {
@@ -1637,8 +1637,8 @@ fun MatchCard(
                                 model = awayLogoReq,
                                 contentDescription = match.awayTeam,
                                 modifier = Modifier
-                                    .padding(top = 12.dp)
-                                    .size(46.dp),
+                                    .padding(top = 18.dp, bottom = 4.dp)
+                                    .size(42.dp),
                                 contentScale = ContentScale.Fit,
                                 onSuccess = { state ->
                                     if (sampledAwayCrest == null) {
@@ -1662,40 +1662,42 @@ fun MatchCard(
                     }
                 }
 
-                // Top-left floating time / countdown / LIVE pill
+                // Top-left compact floating time / countdown / LIVE pill
                 if (badgeText.isNotBlank()) {
                     Text(
                         text = badgeText,
                         color = Color.White,
-                        fontSize = 10.sp,
+                        fontSize = 8.5.sp,
+                        lineHeight = 11.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier
                             .align(Alignment.TopStart)
-                            .padding(6.dp)
+                            .padding(5.dp)
                             .background(
                                 color = when {
                                     match.statusState == "in" -> LiveRed
                                     isStartingSoon -> Color(0xE0D97706)
-                                    else -> Color(0xA6090B0E)
+                                    else -> Color(0xB3090B0E)
                                 },
-                                shape = RoundedCornerShape(8.dp)
+                                shape = RoundedCornerShape(6.dp)
                             )
-                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                            .padding(horizontal = 5.dp, vertical = 1.5.dp)
                     )
                 }
 
-                // Top-right TV count pill
+                // Top-right compact TV count pill
                 if (match.broadcasters.isNotEmpty()) {
                     Text(
                         text = "${match.broadcasters.size} TV",
                         color = AccentGreen,
-                        fontSize = 9.sp,
+                        fontSize = 8.5.sp,
+                        lineHeight = 11.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(6.dp)
-                            .background(Color(0xA6090B0E), RoundedCornerShape(8.dp))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .padding(5.dp)
+                            .background(Color(0xB3090B0E), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 5.dp, vertical = 1.5.dp)
                     )
                 }
             }
