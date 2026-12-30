@@ -123,6 +123,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -4162,23 +4163,37 @@ fun FotMobDarkPitchView(
                 )
             }
 
-            // Render all 22 positioned players cleanly on the pitch
-            val nodeWidth = 92.dp
-            val nodeHeight = 56.dp
-            (homeNodes.map { it to homeKit } + awayNodes.map { it to awayKit }).forEach { (node, kitColor) ->
-                val cx = pitchW * node.xFraction
-                val cy = pitchH * node.yFraction
-                PitchPlayerNode(
-                    player = node.player,
-                    kitColor = if (node.isGoalkeeper) Color(0xFF374151) else kitColor,
-                    isGoalkeeper = node.isGoalkeeper,
-                    modifier = Modifier
-                        .width(nodeWidth)
-                        .offset(
-                            x = (cx - nodeWidth / 2).coerceIn(0.dp, (pitchW - nodeWidth).coerceAtLeast(0.dp)),
-                            y = (cy - nodeHeight / 2).coerceIn(0.dp, (pitchH - nodeHeight).coerceAtLeast(0.dp))
+            // Render all 22 positioned players using exact measured width & height for pixel-perfect vertical & horizontal centering
+            val allNodes = remember(homeNodes, awayNodes, homeKit, awayKit) {
+                homeNodes.map { it to homeKit } + awayNodes.map { it to awayKit }
+            }
+            Layout(
+                content = {
+                    allNodes.forEach { (node, kitColor) ->
+                        PitchPlayerNode(
+                            player = node.player,
+                            kitColor = if (node.isGoalkeeper) Color(0xFF374151) else kitColor,
+                            isGoalkeeper = node.isGoalkeeper,
+                            modifier = Modifier.widthIn(max = 96.dp)
                         )
-                )
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            ) { measurables, constraints ->
+                val w = constraints.maxWidth
+                val h = constraints.maxHeight
+                val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+                val placeables = measurables.map { it.measure(childConstraints) }
+                layout(w, h) {
+                    placeables.forEachIndexed { idx, placeable ->
+                        val node = allNodes[idx].first
+                        val cx = (w * node.xFraction).toInt()
+                        val cy = (h * node.yFraction).toInt()
+                        val x = (cx - placeable.width / 2).coerceIn(0, (w - placeable.width).coerceAtLeast(0))
+                        val y = (cy - placeable.height / 2).coerceIn(0, (h - placeable.height).coerceAtLeast(0))
+                        placeable.placeRelative(x, y)
+                    }
+                }
             }
         }
     }
