@@ -116,6 +116,9 @@ object ChannelMatcher {
             emptyList()
         }
 
+        val favRankMap = if (favoriteChannelIds.isEmpty()) emptyMap() else {
+            favoriteChannelIds.withIndex().associate { (idx, id) -> id to idx }
+        }
         val results = ArrayList<MatchedChannel>(256)
 
         for (i in indexedChannels.indices) {
@@ -177,8 +180,10 @@ object ChannelMatcher {
             }
 
             if (bestScore > 0) {
-                val isFav = item.channel.id in favoriteChannelIds
-                val finalScore = bestScore + (if (item.isSportsGroup) 15 else 0) + (if (isFav) 100 else 0)
+                val favRank = favRankMap[item.channel.id]
+                val isFav = favRank != null
+                val favBonus = if (favRank != null) 100 + (50 - favRank).coerceAtLeast(0) else 0
+                val finalScore = bestScore + (if (item.isSportsGroup) 15 else 0) + favBonus
                 val finalReason = if (isFav) "★ Favorite • $reason" else reason
                 if (finalScore >= 45) {
                     results.add(MatchedChannel(item.channel, finalReason, finalScore))

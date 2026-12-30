@@ -1,5 +1,6 @@
-import { useMemo, useState, type FormEvent } from "react";
-import { CheckCircle2, FolderOpen, LoaderCircle, LogOut, Plus, Radio, Search, Shield, Star, Trash2, Trophy, Tv } from "lucide-react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { motion } from "motion/react";
+import { CheckCircle2, FolderOpen, GripVertical, LoaderCircle, LogOut, Plus, Radio, Search, Shield, Star, Trash2, Trophy, Tv, X } from "lucide-react";
 import { JogaLogo } from "./JogaLogo";
 import { cn } from "@/lib/utils";
 
@@ -115,6 +116,39 @@ export function Dashboard({
   const [selectedGroupIdx, setSelectedGroupIdx] = useState<number>(0);
   const [groupFilter, setGroupFilter] = useState("");
   const [visibleLimit, setVisibleLimit] = useState(80);
+  const [orderedFavs, setOrderedFavs] = useState<string[]>(profile.favoriteChannels);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!draggingId) {
+      setOrderedFavs(profile.favoriteChannels);
+    }
+  }, [profile.favoriteChannels, draggingId]);
+
+  const moveFavoriteInPreview = (fromId: string, toId: string) => {
+    if (fromId === toId) return;
+    setOrderedFavs((prev) => {
+      const fromIdx = prev.indexOf(fromId);
+      const toIdx = prev.indexOf(toId);
+      if (fromIdx < 0 || toIdx < 0) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      return next;
+    });
+  };
+
+  const commitFavoriteOrder = () => {
+    const changed =
+      orderedFavs.length === profile.favoriteChannels.length &&
+      orderedFavs.some((id, idx) => id !== profile.favoriteChannels[idx]);
+    setDraggingId(null);
+    setDragOverId(null);
+    if (changed) {
+      onSaveProfile({ ...profile, favoriteChannels: orderedFavs }, "Updated favorite channel order.");
+    }
+  };
 
   const favChannelSet = useMemo(() => new Set(profile.favoriteChannels), [profile.favoriteChannels]);
 
@@ -505,9 +539,16 @@ export function Dashboard({
         {/* Favorite Channels + Full Synced Channel & Group Browser */}
         <section className="mt-5 rounded-[20px] border border-[#262925] bg-[#121412] p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="flex items-center gap-2 text-base font-bold">
-              <Star className="size-4 text-amber-400" /> Favorite Channels ({profile.favoriteChannels.length})
-            </h2>
+            <div>
+              <h2 className="flex items-center gap-2 text-base font-bold">
+                <Star className="size-4 text-amber-400" /> Favorite Channels ({orderedFavs.length})
+              </h2>
+              {orderedFavs.length > 1 && (
+                <p className="mt-0.5 text-xs text-[#8d908a]">
+                  Drag &amp; drop to reorder — your TVs display Favorites in this exact order.
+                </p>
+              )}
+            </div>
             {catalog.channels.length > 0 && (
               <span className="text-xs text-[#8d908a]">
                 {catalog.channels.length.toLocaleString()} channels in {catalog.groups.length} groups synced from TV
@@ -516,20 +557,66 @@ export function Dashboard({
           </div>
 
           <div className="mt-3 flex flex-wrap gap-2">
-            {profile.favoriteChannels.length === 0 ? (
+            {orderedFavs.length === 0 ? (
               <span className="text-xs text-[#8d908a]">No favorite channels yet — star any channel below.</span>
             ) : (
-              profile.favoriteChannels.map((chId) => {
+              orderedFavs.map((chId, index) => {
                 const label = profile.favoriteChannelNames?.[chId] || chId;
+                const isDragging = draggingId === chId;
+                const isOver = dragOverId === chId && draggingId !== chId;
                 return (
-                  <button
+                  <motion.div
                     key={chId}
-                    type="button"
-                    onClick={() => toggleChannelFavorite(chId, label)}
-                    className="rounded-full border border-amber-400/50 bg-amber-400/10 px-3.5 py-1.5 text-xs font-semibold text-amber-200 transition-colors hover:bg-amber-400/20"
+                    layout
+                    transition={{ type: "spring", stiffness: 460, damping: 32 }}
+                    draggable
+                    onDragStart={(e) => {
+                      setDraggingId(chId);
+                      const dt = (e as unknown as DragEvent).dataTransfer;
+                      if (dt) {
+                        dt.effectAllowed = "move";
+                        dt.setData("text/plain", chId);
+                      }
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setDragOverId(chId);
+                      if (draggingId && draggingId !== chId) {
+                        moveFavoriteInPreview(draggingId, chId);
+                      }
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      commitFavoriteOrder();
+                    }}
+                    onDragEnd={commitFavoriteOrder}
+                    className={cn(
+                      "inline-flex select-none items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-shadow",
+                      "cursor-grab active:cursor-grabbing",
+                      isDragging
+                        ? "scale-105 border-[#9dff3a] bg-[#9dff3a]/20 text-[#ecede8] opacity-75 shadow-[0_0_0_3px_rgba(157,255,58,0.25)]"
+                        : isOver
+                          ? "border-[#9dff3a] bg-amber-400/20 text-amber-100"
+                          : "border-amber-400/50 bg-amber-400/10 text-amber-200 hover:border-amber-300 hover:bg-amber-400/18",
+                    )}
                   >
-                    ★ {label} ✕
-                  </button>
+                    <GripVertical className="size-3.5 shrink-0 text-amber-300/70" />
+                    <span className="rounded-full bg-amber-400/20 px-1.5 py-0.2 text-[10px] font-bold text-amber-300">
+                      {index + 1}
+                    </span>
+                    <span className="max-w-[210px] truncate">{label}</span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleChannelFavorite(chId, label);
+                      }}
+                      aria-label={`Remove ${label}`}
+                      className="ml-0.5 grid size-4 place-items-center rounded-full text-amber-200/80 transition-colors hover:bg-amber-400/30 hover:text-white"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </motion.div>
                 );
               })
             )}

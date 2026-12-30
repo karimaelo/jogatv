@@ -1728,10 +1728,10 @@ fun MatchDetailScreen(
         val displayList: List<MatchedChannel> = remember(manualQuery, matchedChannels, showFavoritesOnly, favoriteChannels, allChannels) {
             when {
                 showFavoritesOnly -> {
-                    allChannels.asSequence()
-                        .filter { it.id in favoriteChannels }
-                        .map { MatchedChannel(it, "★ Favorite Channel", 250) }
-                        .toList()
+                    val byId = allChannels.associateBy { it.id }
+                    favoriteChannels.mapNotNull { id ->
+                        byId[id]?.let { MatchedChannel(it, "★ Favorite Channel", 250) }
+                    }
                 }
                 manualQuery.length < 2 -> matchedChannels
                 else -> {
@@ -2138,7 +2138,8 @@ fun AllChannelsScreen(
     }
     val groupNames = remember(groupedMap) { groupedMap.keys.toList() }
     val favList = remember(channels, favoriteChannels) {
-        channels.filter { it.id in favoriteChannels }
+        val byId = channels.associateBy { it.id }
+        favoriteChannels.mapNotNull { byId[it] }
     }
 
     val favKey = "__FAVORITES__"
