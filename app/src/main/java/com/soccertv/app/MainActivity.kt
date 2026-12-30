@@ -24,6 +24,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
@@ -89,10 +90,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
@@ -189,6 +192,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun SoccerTvApp(viewModel: MainViewModel) {
     val state by viewModel.uiState.collectAsState()
@@ -374,6 +378,17 @@ fun SoccerTvApp(viewModel: MainViewModel) {
                 .fillMaxSize()
                 .padding(start = 76.dp)
                 .padding(horizontal = 24.dp, vertical = 16.dp)
+                .focusProperties {
+                    // Prevent UP/DOWN at the top or bottom of content from jumping diagonally into the left sidebar (e.g. Exit JogaTV)
+                    exit = { direction ->
+                        if (direction == FocusDirection.Down || direction == FocusDirection.Up) {
+                            FocusRequester.Cancel
+                        } else {
+                            FocusRequester.Default
+                        }
+                    }
+                }
+                .focusGroup()
         ) {
             state.statusMessage?.let { msg ->
                 Box(
