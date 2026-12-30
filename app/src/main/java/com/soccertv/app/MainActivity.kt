@@ -1242,42 +1242,64 @@ fun FilterChipButton(
     }
 }
 
-private val FallbackTeamColors = listOf(
-    Color(0xFF4B83DC), // Royal Blue
-    Color(0xFFE89B3C), // Warm Amber
-    Color(0xFF4C9B63), // Pitch Green
-    Color(0xFFCB4A4A), // Crimson Red
-    Color(0xFF6B5CE7), // Indigo
-    Color(0xFF23968A), // Teal
-    Color(0xFFC87D3A), // Ochre
-    Color(0xFF8B4DC8)  // Purple
+private val CardPanelPalette = listOf(
+    Color(0xFF5F8FE6), // Soft Cornflower Blue
+    Color(0xFFE59F41), // Warm Amber
+    Color(0xFF5E9E69), // Sage Green
+    Color(0xFF6F637B), // Muted Plum
+    Color(0xFFC87E8C), // Dusty Rose
+    Color(0xFF4E8E92), // Muted Teal
+    Color(0xFF52718C), // Cool Slate Blue
+    Color(0xFF8C75B8)  // Soft Lavender
 )
 
 private fun resolveCardColors(match: SoccerMatch): Pair<Color, Color> {
-    fun parseOrFallback(hex: String, seed: String): Color {
+    fun parseHexColor(hex: String): Color? {
         val clean = hex.trim().removePrefix("#")
-        if (clean.length == 6) {
-            val rgb = clean.toIntOrNull(16)
-            if (rgb != null) return Color(0xFF000000.toInt() or rgb)
-        }
-        val idx = (seed.hashCode().let { if (it < 0) -it else it }) % FallbackTeamColors.size
-        return FallbackTeamColors[idx]
+        if (clean.length != 6) return null
+        val rgb = clean.toIntOrNull(16) ?: return null
+        return Color(0xFF000000.toInt() or rgb)
     }
 
-    val home = parseOrFallback(match.homeColor, match.homeTeam)
-    var away = parseOrFallback(match.awayColor, match.awayTeam)
-
-    // Ensure crisp split contrast if both teams share a very similar color
-    val dr = kotlin.math.abs(home.red - away.red)
-    val dg = kotlin.math.abs(home.green - away.green)
-    val db = kotlin.math.abs(home.blue - away.blue)
-    if (dr + dg + db < 0.35f) {
-        val altIdx = ((match.awayTeam.hashCode().let { if (it < 0) -it else it }) + 1) % FallbackTeamColors.size
-        away = FallbackTeamColors[altIdx]
-        if (kotlin.math.abs(home.red - away.red) + kotlin.math.abs(home.green - away.green) + kotlin.math.abs(home.blue - away.blue) < 0.35f) {
-            away = Color(0xFFE89B3C)
-        }
+    fun colorDist(a: Color, b: Color): Float {
+        return kotlin.math.abs(a.red - b.red) +
+            kotlin.math.abs(a.green - b.green) +
+            kotlin.math.abs(a.blue - b.blue)
     }
+
+    fun isReddish(c: Color): Boolean = c.red > c.green + 0.18f && c.red > c.blue + 0.18f
+    fun isBluish(c: Color): Boolean = c.blue > c.red + 0.18f && c.blue >= c.green
+    fun isGreenish(c: Color): Boolean = c.green > c.red + 0.14f && c.green > c.blue + 0.08f
+    fun isYellowish(c: Color): Boolean = c.red > 0.65f && c.green > 0.50f && c.blue < 0.35f
+
+    fun clashesWithCrest(panel: Color, crest: Color): Boolean {
+        if (colorDist(panel, crest) < 0.72f) return true
+        if (isReddish(crest) && isReddish(panel)) return true
+        if (isBluish(crest) && isBluish(panel)) return true
+        if (isGreenish(crest) && isGreenish(panel)) return true
+        if (isYellowish(crest) && isYellowish(panel)) return true
+        return false
+    }
+
+    fun pickContrastingPanel(teamColorHex: String, seed: String, avoid: Color? = null): Color {
+        val crest = parseHexColor(teamColorHex)
+        val start = (seed.hashCode().let { if (it < 0) -it else it }) % CardPanelPalette.size
+        // Pass 1: avoid both crest color and opponent panel color
+        for (offset in CardPanelPalette.indices) {
+            val candidate = CardPanelPalette[(start + offset) % CardPanelPalette.size]
+            if (avoid != null && colorDist(candidate, avoid) < 0.40f) continue
+            if (crest != null && clashesWithCrest(candidate, crest)) continue
+            return candidate
+        }
+        // Pass 2: pick maximum distance from crest (while differing from opponent)
+        return CardPanelPalette
+            .filter { avoid == null || colorDist(it, avoid) >= 0.30f }
+            .maxByOrNull { c -> if (crest != null) colorDist(c, crest) else 1f }
+            ?: CardPanelPalette[start]
+    }
+
+    val home = pickContrastingPanel(match.homeColor, match.homeTeam)
+    val away = pickContrastingPanel(match.awayColor, match.awayTeam, avoid = home)
     return home to away
 }
 
