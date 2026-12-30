@@ -78,44 +78,78 @@ class AppUpdater(private val context: Context) {
 
     suspend fun downloadApk(
         downloadUrl: String,
+        versionTag: String = "",
         onProgress: (Int) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
+            val safeTag = versionTag.replace(Regex("[^a-zA-Z0-9._-]"), "").ifBlank { "latest" }
+            val outFile = File(context.cacheDir, "jogatv-update-$safeTag.apk")
+            val partFile = File(context.cacheDir, "jogatv-update-$safeTag.apk.part")
+
+            // Clean up older cached APKs
+            context.cacheDir.listFiles()?.forEach { f ->
+                if (f.name.startsWith("jogatv-update") && f.name != outFile.name) {
+                    runCatching { f.delete() }
+                }
+            }
+
             val request = Request.Builder()
                 .url(downloadUrl)
                 .header("User-Agent", "JogaTV-Updater/1.0")
                 .build()
 
-            val outFile = File(context.cacheDir, "jogatv-update.apk")
             if (outFile.exists()) outFile.delete()
+            if (partFile.exists()) partFile.delete()
+
+            var expectedTotal = -1L
+            var downloaded = 0L
+            var lastReportedPct = -1
 
             client.newCall(request).execute().use { resp ->
                 if (!resp.isSuccessful) error("HTTP ${resp.code}")
                 val body = resp.body ?: error("Empty download")
-                val total = body.contentLength()
-                var downloaded = 0L
-                val buf = ByteArray(16 * 1024)
+                expectedTotal = body.contentLength()
+                val buf = ByteArray(32 * 1024)
 
                 body.byteStream().use { input ->
-                    outFile.outputStream().use { output ->
+                    partFile.outputStream().use { output ->
                         while (true) {
                             val n = input.read(buf)
                             if (n <= 0) break
                             output.write(buf, 0, n)
                             downloaded += n
-                            if (total > 0) {
-                                val pct = ((downloaded * 100) / total).toInt().coerceIn(0, 100)
-                                onProgress(pct)
+                            if (expectedTotal > 0) {
+                                val pct = ((downloaded * 100) / expectedTotal).toInt().coerceIn(0, 100)
+                                if (pct != lastReportedPct) {
+                                    lastReportedPct = pct
+                                    onProgress(pct)
+                                }
                             }
                         }
+                        output.flush()
+                        runCatching { output.fd.sync() }
                     }
                 }
             }
+
+            if (downloaded < 500_000L || (expectedTotal > 0 && downloaded < expectedTotal)) {
+                partFile.delete()
+                error("Incomplete download ($downloaded bytes)")
+            }
+            if (!partFile.renameTo(outFile)) {
+                partFile.copyTo(outFile, overwrite = true)
+                partFile.delete()
+            }
+            onProgress(100)
             outFile
         }
     }
 
-    fun installApk(apkFile: File): String? {
+    fun installApk(apkFile: File, launcherContext: Context = context): String? {
+        if (!apkFile.exists() || apkFile.length() < 500_000L) {
+            return "Downloaded update file is missing or incomplete. Please try again."
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             !context.packageManager.canRequestPackageInstalls()
         ) {
@@ -123,13 +157,17 @@ class AppUpdater(private val context: Context) {
                 val permIntent = Intent(
                     Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                     Uri.parse("package:${context.packageName}")
-                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                context.startActivity(permIntent)
+                ).apply {
+                    if (launcherContext !is android.app.Activity) {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                }
+                launcherContext.startActivity(permIntent)
             }.isSuccess
             return if (openedSettings) {
                 "Enable 'Install unknown apps' for JogaTV, then click Update Now again."
             } else {
-                "Please enable 'Install unknown apps' for JogaTV in Fire TV Developer Options."
+                "Please enable 'Install unknown apps' for JogaTV in device Settings."
             }
         }
 
@@ -139,28 +177,46 @@ class AppUpdater(private val context: Context) {
             apkFile
         )
 
+        val isActivity = launcherContext is android.app.Activity
+
+        // Primary: modern ACTION_VIEW with explicit URI permission grants (most reliable on Android 12-15 / Google TV / Fire TV)
+        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (!isActivity) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
+        runCatching {
+            val handlers = context.packageManager.queryIntentActivities(viewIntent, 0)
+            for (info in handlers) {
+                context.grantUriPermission(
+                    info.activityInfo.packageName,
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+        }
+        val viewPkg = runCatching {
+            launcherContext.startActivity(viewIntent)
+        }.isSuccess
+        if (viewPkg) return null
+
+        // Fallback: legacy ACTION_INSTALL_PACKAGE
         val installPkg = runCatching {
             @Suppress("DEPRECATION")
             val intent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
                 data = uri
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (!isActivity) {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
                 putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
             }
-            context.startActivity(intent)
-        }.isSuccess
-        if (installPkg) return null
-
-        val viewPkg = runCatching {
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            context.startActivity(intent)
+            launcherContext.startActivity(intent)
         }.isSuccess
 
-        return if (viewPkg) null else "Could not open Android package installer on this device."
+        return if (installPkg) null else "Could not open Android package installer on this device."
     }
 
     fun getCurrentVersionName(): String {

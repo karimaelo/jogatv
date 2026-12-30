@@ -223,6 +223,20 @@ fun SoccerTvApp(viewModel: MainViewModel) {
         return
     }
 
+    LaunchedEffect(state.pendingApkToInstall) {
+        val apk = state.pendingApkToInstall ?: return@LaunchedEffect
+        // Allow the update AlertDialog window to dismiss cleanly before launching Android's PackageInstaller
+        delay(180)
+        viewModel.launchPendingApkInstall(context, apk)
+    }
+
+    LaunchedEffect(state.statusMessage) {
+        if (state.statusMessage != null) {
+            delay(6000)
+            viewModel.clearStatusMessage()
+        }
+    }
+
     state.availableUpdate?.let { update ->
         val updateBtnFocus = remember { FocusRequester() }
         var updateBtnFocused by remember { mutableStateOf(false) }

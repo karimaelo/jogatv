@@ -67,6 +67,7 @@ data class MainUiState(
     val isDownloadingUpdate: Boolean = false,
     val downloadProgress: Int = 0,
     val updateError: String? = null,
+    val pendingApkToInstall: java.io.File? = null,
     val selectedMatch: SoccerMatch? = null,
     val matchedChannels: List<MatchedChannel> = emptyList(),
     val isMatchingChannels: Boolean = false,
@@ -158,29 +159,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun startUpdateDownload() {
         val update = _uiState.value.availableUpdate ?: return
+        if (_uiState.value.isDownloadingUpdate) return
         viewModelScope.launch {
-            _uiState.update { it.copy(isDownloadingUpdate = true, downloadProgress = 0, updateError = null) }
-            val result = appUpdater.downloadApk(update.downloadUrl) { pct ->
+            _uiState.update {
+                it.copy(
+                    isDownloadingUpdate = true,
+                    downloadProgress = 0,
+                    updateError = null,
+                    pendingApkToInstall = null,
+                    statusMessage = null
+                )
+            }
+            val result = appUpdater.downloadApk(update.downloadUrl, update.versionTag) { pct ->
                 _uiState.update { it.copy(downloadProgress = pct) }
             }
             result.onSuccess { file ->
-                val installErr = appUpdater.installApk(file)
-                if (installErr == null) {
-                    _uiState.update {
-                        it.copy(
-                            isDownloadingUpdate = false,
-                            availableUpdate = null,
-                            updateError = null,
-                            statusMessage = "Launching installer..."
-                        )
-                    }
-                } else {
-                    _uiState.update {
-                        it.copy(
-                            isDownloadingUpdate = false,
-                            updateError = installErr
-                        )
-                    }
+                _uiState.update {
+                    it.copy(
+                        isDownloadingUpdate = false,
+                        availableUpdate = null,
+                        updateError = null,
+                        statusMessage = null,
+                        pendingApkToInstall = file
+                    )
                 }
             }.onFailure { err ->
                 _uiState.update {
@@ -191,6 +192,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+    }
+
+    fun launchPendingApkInstall(activityContext: android.content.Context, apkFile: java.io.File) {
+        _uiState.update { it.copy(pendingApkToInstall = null) }
+        val err = appUpdater.installApk(apkFile, launcherContext = activityContext)
+        if (err != null) {
+            _uiState.update { it.copy(statusMessage = err) }
+        }
+    }
+
+    fun clearStatusMessage() {
+        _uiState.update { it.copy(statusMessage = null) }
     }
 
     fun dismissUpdatePrompt() {
