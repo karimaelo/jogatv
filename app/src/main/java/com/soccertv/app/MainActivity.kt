@@ -1943,18 +1943,15 @@ fun MatchDetailScreen(
                 selected = awayFav,
                 onClick = { onToggleFavorite(match.awayKey) }
             )
-            val hasLineups = matchLineups != null && (matchLineups.home != null || matchLineups.away != null)
-            if (hasLineups || isLoadingLineups) {
-                FilterChipButton(
-                    label = if (showLineups) "Channels" else if (isLoadingLineups) "Lineups..." else "Lineups",
-                    selected = showLineups,
-                    icon = Icons.Default.SportsSoccer,
-                    onClick = {
-                        showLineups = !showLineups
-                        if (showLineups) onLoadLineups()
-                    }
-                )
-            }
+            FilterChipButton(
+                label = if (showLineups) "Channels" else if (isLoadingLineups) "Lineups..." else "Lineups",
+                selected = showLineups,
+                icon = Icons.Default.SportsSoccer,
+                onClick = {
+                    showLineups = !showLineups
+                    if (showLineups) onLoadLineups()
+                }
+            )
             if (favoriteChannels.isNotEmpty()) {
                 FilterChipButton(
                     label = "★ My Channels (${favoriteChannels.size})",
@@ -3687,13 +3684,45 @@ fun LineupsView(
         }
         return
     }
-    if (lineups == null || (lineups.home == null && lineups.away == null)) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(
-                "Lineups are not available for this match yet (usually posted ~1 hour before kickoff).",
-                color = MutedText,
-                fontSize = 15.sp
-            )
+    val hasAnyPlayers = lineups?.home?.players?.isNotEmpty() == true ||
+        lineups?.away?.players?.isNotEmpty() == true
+    if (lineups == null || !hasAnyPlayers) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            shape = RoundedCornerShape(16.dp),
+            color = PanelDark,
+            border = BorderStroke(0.8.dp, HairlineBorder)
+        ) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        modifier = Modifier
+                            .size(54.dp)
+                            .background(CardDark, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.SportsSoccer,
+                            contentDescription = null,
+                            tint = MutedText,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        text = "No lineup available yet",
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Official lineups are usually posted about 1 hour before kickoff.",
+                        color = MutedText,
+                        fontSize = 13.sp
+                    )
+                }
+            }
         }
         return
     }
@@ -3967,120 +3996,76 @@ fun FotMobDarkPitchView(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp),
-        color = Color(0xFF1C1F24),
+        color = Color(0xFF1F2125),
         border = BorderStroke(0.8.dp, HairlineBorder)
     ) {
         BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 8.dp, vertical = 6.dp)
+            modifier = Modifier.fillMaxSize()
         ) {
             val pitchW = maxWidth
             val pitchH = maxHeight
 
-            // Dark matte FotMob-style pitch markings
+            // Clean FotMob-style minimalist pitch markings (solid matte charcoal, flush boxes, no floating arcs)
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val w = size.width
                 val h = size.height
                 val lineColor = Color.White.copy(alpha = 0.085f)
-                val stripeColor = Color.White.copy(alpha = 0.018f)
-                val stroke = Stroke(width = 1.8.dp.toPx())
+                val strokeW = 2.dp.toPx()
+                val stroke = Stroke(width = strokeW)
+                val cornerLg = CornerRadius(8.dp.toPx(), 8.dp.toPx())
+                val cornerSm = CornerRadius(5.dp.toPx(), 5.dp.toPx())
 
-                // Subtle vertical mowed grass bands
-                val stripes = 10
-                val stripeW = w / stripes
-                for (i in 0 until stripes step 2) {
-                    drawRect(
-                        color = stripeColor,
-                        topLeft = Offset(i * stripeW, 0f),
-                        size = Size(stripeW, h)
-                    )
-                }
-
-                // Outer pitch boundary
-                val inset = 2.dp.toPx()
-                drawRoundRect(
-                    color = lineColor,
-                    topLeft = Offset(inset, inset),
-                    size = Size(w - inset * 2f, h - inset * 2f),
-                    cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
-                    style = stroke
-                )
-
-                // Halfway line
+                // Halfway line flush from top to bottom edge
                 drawLine(
                     color = lineColor,
-                    start = Offset(w / 2f, inset),
-                    end = Offset(w / 2f, h - inset),
-                    strokeWidth = stroke.width
+                    start = Offset(w / 2f, 0f),
+                    end = Offset(w / 2f, h),
+                    strokeWidth = strokeW
                 )
 
-                // Center circle & spot
-                val centerR = h * 0.17f
+                // Clean center circle
                 drawCircle(
                     color = lineColor,
-                    radius = centerR,
+                    radius = h * 0.18f,
                     center = Offset(w / 2f, h / 2f),
                     style = stroke
                 )
-                drawCircle(
-                    color = lineColor,
-                    radius = 3.dp.toPx(),
-                    center = Offset(w / 2f, h / 2f)
-                )
 
-                // Left & Right 18-yard penalty boxes
+                // Left & Right 18-yard penalty boxes flush against left/right edges
                 val boxW = w * 0.145f
-                val boxH = h * 0.54f
+                val boxH = h * 0.56f
                 val boxTop = (h - boxH) / 2f
-                drawRect(
+                drawRoundRect(
                     color = lineColor,
-                    topLeft = Offset(inset, boxTop),
-                    size = Size(boxW, boxH),
+                    topLeft = Offset(-strokeW, boxTop),
+                    size = Size(boxW + strokeW, boxH),
+                    cornerRadius = cornerLg,
                     style = stroke
                 )
-                drawRect(
+                drawRoundRect(
                     color = lineColor,
-                    topLeft = Offset(w - inset - boxW, boxTop),
-                    size = Size(boxW, boxH),
+                    topLeft = Offset(w - boxW, boxTop),
+                    size = Size(boxW + strokeW, boxH),
+                    cornerRadius = cornerLg,
                     style = stroke
                 )
 
-                // Left & Right 6-yard goal boxes
+                // Left & Right 6-yard goal boxes flush against left/right edges
                 val sixW = w * 0.052f
-                val sixH = h * 0.25f
+                val sixH = h * 0.28f
                 val sixTop = (h - sixH) / 2f
-                drawRect(
+                drawRoundRect(
                     color = lineColor,
-                    topLeft = Offset(inset, sixTop),
-                    size = Size(sixW, sixH),
+                    topLeft = Offset(-strokeW, sixTop),
+                    size = Size(sixW + strokeW, sixH),
+                    cornerRadius = cornerSm,
                     style = stroke
                 )
-                drawRect(
+                drawRoundRect(
                     color = lineColor,
-                    topLeft = Offset(w - inset - sixW, sixTop),
-                    size = Size(sixW, sixH),
-                    style = stroke
-                )
-
-                // Penalty arcs
-                val arcR = h * 0.13f
-                drawArc(
-                    color = lineColor,
-                    startAngle = -52f,
-                    sweepAngle = 104f,
-                    useCenter = false,
-                    topLeft = Offset(inset + boxW - arcR * 0.65f, h / 2f - arcR),
-                    size = Size(arcR * 2f, arcR * 2f),
-                    style = stroke
-                )
-                drawArc(
-                    color = lineColor,
-                    startAngle = 128f,
-                    sweepAngle = 104f,
-                    useCenter = false,
-                    topLeft = Offset(w - inset - boxW - arcR * 1.35f, h / 2f - arcR),
-                    size = Size(arcR * 2f, arcR * 2f),
+                    topLeft = Offset(w - sixW, sixTop),
+                    size = Size(sixW + strokeW, sixH),
+                    cornerRadius = cornerSm,
                     style = stroke
                 )
             }
