@@ -49,6 +49,8 @@ class PlayerActivity : ComponentActivity() {
     private var triedHlsFallback = false
     private var userPaused = false
     private var useSoftwareVideo = false
+    private var bufferMode = 1 // 0 = Fast (3s), 1 = Balanced (8s, default), 2 = Large (15s)
+    private var autoRetryCount = 0
 
     private lateinit var bufferingOverlay: LinearLayout
     private lateinit var titleText: TextView
@@ -57,6 +59,7 @@ class PlayerActivity : ComponentActivity() {
     private lateinit var barTitle: TextView
     private lateinit var channelDrawer: LinearLayout
     private lateinit var drawerDecoderBtn: TextView
+    private lateinit var drawerBufferBtn: TextView
     private lateinit var drawerListView: ListView
     private var drawerAdapter: ArrayAdapter<String>? = null
 
@@ -66,6 +69,11 @@ class PlayerActivity : ComponentActivity() {
     }
     private val reconnectRunnable = Runnable {
         rebufferStream("Reconnecting to stream...")
+    }
+    private val stallWatchdogRunnable = Runnable {
+        if (!userPaused && player?.playbackState == Player.STATE_BUFFERING) {
+            rebufferStream("Stream stalled — reconnecting...")
+        }
     }
 
     companion object {
@@ -261,8 +269,37 @@ class PlayerActivity : ComponentActivity() {
         val decLp = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = (10 * density).toInt() }
+        ).apply { bottomMargin = (8 * density).toInt() }
         channelDrawer.addView(drawerDecoderBtn, decLp)
+
+        drawerBufferBtn = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+            isFocusable = true
+            isClickable = true
+            setPadding((14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt(), (10 * density).toInt())
+            background = GradientDrawable().apply {
+                setColor(Color.argb(255, 22, 32, 50))
+                cornerRadius = 12f * density
+                setStroke((1.5f * density).toInt(), Color.argb(180, 34, 197, 94))
+            }
+            setOnClickListener {
+                cycleBufferMode()
+                closeDrawer()
+            }
+            setOnFocusChangeListener { v, hasFocus ->
+                (v.background as? GradientDrawable)?.setStroke(
+                    ((if (hasFocus) 2.5f else 1.2f) * density).toInt(),
+                    if (hasFocus) Color.WHITE else Color.argb(160, 34, 197, 94)
+                )
+            }
+        }
+        val bufLp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = (10 * density).toInt() }
+        channelDrawer.addView(drawerBufferBtn, bufLp)
 
         drawerListView = ListView(this).apply {
             divider = null
@@ -311,9 +348,29 @@ class PlayerActivity : ComponentActivity() {
 
         setContentView(root)
 
+        val prefs = getSharedPreferences("player_prefs", Context.MODE_PRIVATE)
+        bufferMode = prefs.getInt("buffer_mode", 1).coerceIn(0, 2)
         useSoftwareVideo = isChannelSoftwarePreferred(currentUrl)
         updateDecoderUi()
         buildAndStartPlayer(activeUrl)
+    }
+
+    private fun cycleBufferMode() {
+        bufferMode = (bufferMode + 1) % 3
+        getSharedPreferences("player_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putInt("buffer_mode", bufferMode)
+            .apply()
+        updateDecoderUi()
+        val label = when (bufferMode) {
+            0 -> "Fast (3s)"
+            2 -> "Large Anti-Buffer (15s)"
+            else -> "Balanced (8s)"
+        }
+        statusText.text = "Buffer: $label — reloading..."
+        bufferingOverlay.visibility = View.VISIBLE
+        buildAndStartPlayer(activeUrl)
+        showControlsTemporarily()
     }
 
     private fun isChannelSoftwarePreferred(url: String): Boolean {
@@ -333,6 +390,12 @@ class PlayerActivity : ComponentActivity() {
         val modeText = if (useSoftwareVideo) "SW (Color Fix)" else "HW (Fast)"
         val nextAction = if (useSoftwareVideo) "Switch to HW" else "Switch to SW (Fix Blue Tint)"
         drawerDecoderBtn.text = "Decoder: $modeText  •  $nextAction"
+        val bufLabel = when (bufferMode) {
+            0 -> "Fast (3s)"
+            2 -> "Large (15s)"
+            else -> "Balanced (8s)"
+        }
+        drawerBufferBtn.text = "Buffer: $bufLabel  •  Tap to change"
         barTitle.text = formatBarText()
     }
 
@@ -354,8 +417,8 @@ class PlayerActivity : ComponentActivity() {
         val httpFactory = DefaultHttpDataSource.Factory()
             .setUserAgent("VLC/3.0.18 LibVLC/3.0.18")
             .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15000)
-            .setReadTimeoutMs(15000)
+            .setConnectTimeoutMs(10000)
+            .setReadTimeoutMs(10000)
 
         val renderersFactory = DefaultRenderersFactory(this)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
@@ -382,13 +445,14 @@ class PlayerActivity : ComponentActivity() {
                 }
             }
 
+        val (minBuf, maxBuf, startBuf, rebufBuf) = when (bufferMode) {
+            0 -> intArrayOf(3000, 15000, 1200, 2000)    // Fast zapping
+            2 -> intArrayOf(15000, 50000, 3500, 6000)   // Large anti-buffer cushion
+            else -> intArrayOf(8000, 30000, 2000, 4000) // Balanced default
+        }
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(
-                3000,   // minBufferMs
-                15000,  // maxBufferMs
-                1500,   // bufferForPlaybackMs
-                2500    // bufferForPlaybackAfterRebufferMs
-            )
+            .setBufferDurationsMs(minBuf, maxBuf, startBuf, rebufBuf)
+            .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
         val exoPlayer = ExoPlayer.Builder(this, renderersFactory)
@@ -406,13 +470,18 @@ class PlayerActivity : ComponentActivity() {
                         if (!userPaused) {
                             statusText.text = if (exoPlayer.currentPosition > 0L) "Buffering..." else "Connecting to stream..."
                             bufferingOverlay.visibility = View.VISIBLE
+                            uiHandler.removeCallbacks(stallWatchdogRunnable)
+                            uiHandler.postDelayed(stallWatchdogRunnable, 12_000L)
                         }
                     }
                     Player.STATE_READY -> {
+                        autoRetryCount = 0
+                        uiHandler.removeCallbacks(stallWatchdogRunnable)
                         bufferingOverlay.visibility = View.GONE
                         showControlsTemporarily()
                     }
                     Player.STATE_ENDED -> {
+                        uiHandler.removeCallbacks(stallWatchdogRunnable)
                         if (!userPaused) {
                             statusText.text = "Stream interrupted — reconnecting..."
                             bufferingOverlay.visibility = View.VISIBLE
@@ -425,12 +494,20 @@ class PlayerActivity : ComponentActivity() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                uiHandler.removeCallbacks(stallWatchdogRunnable)
                 if (!triedHlsFallback && activeUrl.endsWith(".ts", ignoreCase = true)) {
                     triedHlsFallback = true
                     activeUrl = activeUrl.dropLast(3) + ".m3u8"
                     statusText.text = "Retrying stream (HLS)..."
                     bufferingOverlay.visibility = View.VISIBLE
                     playUrl(activeUrl)
+                } else if (autoRetryCount < 5 && !userPaused) {
+                    autoRetryCount++
+                    val waitMs = (autoRetryCount * 1500L).coerceAtMost(5000L)
+                    statusText.text = "Connection dropped — reconnecting ($autoRetryCount/5)..."
+                    bufferingOverlay.visibility = View.VISIBLE
+                    uiHandler.removeCallbacks(reconnectRunnable)
+                    uiHandler.postDelayed(reconnectRunnable, waitMs)
                 } else {
                     bufferingOverlay.visibility = View.GONE
                     Toast.makeText(
@@ -469,6 +546,7 @@ class PlayerActivity : ComponentActivity() {
         activeUrl = currentUrl
         channelName = channelNames.getOrElse(currentIndex) { "Channel ${currentIndex + 1}" }
         triedHlsFallback = false
+        autoRetryCount = 0
         val desiredSw = isChannelSoftwarePreferred(currentUrl)
         titleText.text = channelName
         drawerAdapter?.notifyDataSetChanged()
