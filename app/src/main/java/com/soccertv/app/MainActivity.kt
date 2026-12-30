@@ -2057,18 +2057,13 @@ fun ChannelRowCard(
             modifier = Modifier
                 .weight(1f)
                 .onFocusChanged { focused = it.isFocused }
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(10.dp))
                 .clickable { onClick() }
                 .focusable(),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(10.dp),
             color = when {
                 focused -> Color.White.copy(alpha = 0.14f)
-                else -> CardDark
-            },
-            border = when {
-                focused -> BorderStroke(2.dp, Color.White)
-                isFavorite -> BorderStroke(0.8.dp, GoldStar.copy(alpha = 0.35f))
-                else -> BorderStroke(0.5.dp, HairlineBorder)
+                else -> Color.Transparent
             }
         ) {
             Row(
@@ -2079,14 +2074,11 @@ fun ChannelRowCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                    // TiviMate-style framed channel logo container
+                    // Clean frameless channel logo (TiviMate style — no pill box behind logo)
                     Box(
                         modifier = Modifier
-                            .width(48.dp)
-                            .height(32.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color.White.copy(alpha = if (focused) 0.16f else 0.08f))
-                            .padding(horizontal = 4.dp, vertical = 3.dp),
+                            .width(42.dp)
+                            .height(30.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         if (channel.logoUrl.isNotBlank()) {
@@ -2149,21 +2141,15 @@ fun ChannelRowCard(
             var starFocused by remember { mutableStateOf(false) }
             Surface(
                 modifier = Modifier
-                    .size(52.dp)
+                    .size(46.dp)
                     .onFocusChanged { starFocused = it.isFocused }
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(10.dp))
                     .clickable { onToggleFavorite() }
                     .focusable(),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(10.dp),
                 color = when {
                     starFocused -> Color.White
-                    isFavorite -> GoldStar.copy(alpha = 0.14f)
-                    else -> CardDark
-                },
-                border = when {
-                    starFocused -> null
-                    isFavorite -> BorderStroke(0.8.dp, GoldStar.copy(alpha = 0.45f))
-                    else -> BorderStroke(0.5.dp, HairlineBorder)
+                    else -> Color.Transparent
                 }
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -2173,9 +2159,9 @@ fun ChannelRowCard(
                         tint = when {
                             starFocused -> BgDark
                             isFavorite -> GoldStar
-                            else -> MutedText
+                            else -> MutedText.copy(alpha = 0.65f)
                         },
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(21.dp)
                     )
                 }
             }
@@ -2745,20 +2731,37 @@ fun AllChannelsScreen(
                             }
                         }
                     } else {
-                        LazyColumn(
-                            state = channelListState,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            contentPadding = PaddingValues(bottom = 20.dp)
+                        Surface(
+                            modifier = Modifier.fillMaxSize(),
+                            shape = RoundedCornerShape(16.dp),
+                            color = PanelDark,
+                            border = BorderStroke(0.8.dp, HairlineBorder)
                         ) {
-                            items(activeChannels.size, key = { idx -> activeChannels[idx].id }) { idx ->
-                                val ch = activeChannels[idx]
-                                ChannelRowCard(
-                                    channel = ch,
-                                    subtitle = ch.groupTitle.ifBlank { "Live TV" },
-                                    isFavorite = ch.id in favoriteChannels,
-                                    onToggleFavorite = { onToggleFavoriteChannel(ch.id) },
-                                    onClick = { onPlayChannel(ch, activeChannels, idx) }
-                                )
+                            LazyColumn(
+                                state = channelListState,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                            ) {
+                                items(activeChannels.size, key = { idx -> activeChannels[idx].id }) { idx ->
+                                    val ch = activeChannels[idx]
+                                    Column {
+                                        ChannelRowCard(
+                                            channel = ch,
+                                            subtitle = ch.groupTitle.ifBlank { "Live TV" },
+                                            isFavorite = ch.id in favoriteChannels,
+                                            onToggleFavorite = { onToggleFavoriteChannel(ch.id) },
+                                            onClick = { onPlayChannel(ch, activeChannels, idx) }
+                                        )
+                                        if (idx < activeChannels.lastIndex) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 12.dp)
+                                                    .height(0.6.dp)
+                                                    .background(Color.White.copy(alpha = 0.06f))
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

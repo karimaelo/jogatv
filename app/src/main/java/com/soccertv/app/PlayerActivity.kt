@@ -222,12 +222,6 @@ class PlayerActivity : ComponentActivity() {
         }
         infoToastLogo = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
-            setPadding(dp(6), dp(4), dp(6), dp(4))
-            background = GradientDrawable().apply {
-                setColor(Color.argb(38, 255, 255, 255))
-                cornerRadius = 10f * density
-                setStroke(dp(1), Color.argb(45, 255, 255, 255))
-            }
             visibility = View.GONE
         }
         val toastTextCol = LinearLayout(this).apply {
@@ -296,12 +290,6 @@ class PlayerActivity : ComponentActivity() {
         }
         barLogoView = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
-            setPadding(dp(6), dp(4), dp(6), dp(4))
-            background = GradientDrawable().apply {
-                setColor(Color.argb(40, 255, 255, 255))
-                cornerRadius = 10f * density
-                setStroke(dp(1), Color.argb(55, 255, 255, 255))
-            }
             visibility = View.GONE
         }
         val barTitleCol = LinearLayout(this).apply {
@@ -404,17 +392,17 @@ class PlayerActivity : ComponentActivity() {
             )
         )
 
-        // TiviMate-Style Translucent Left Channel Drawer (overlay mode — video visible behind)
-        val drawerWidthPx = dp(370)
+        // TiviMate-Style Translucent Left Channel Drawer (unified panel, clean borderless rows)
+        val drawerWidthPx = dp(360)
         channelDrawer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(22), dp(14), dp(20))
+            setPadding(dp(14), dp(22), dp(14), dp(20))
             background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 intArrayOf(
-                    Color.argb(208, 7, 11, 20), // ~81% on far left
-                    Color.argb(176, 9, 14, 26), // ~69% across list (matches TiviMate #B3000000 overlay)
-                    Color.argb(135, 9, 14, 26)  // soft translucent edge melting into live video
+                    Color.argb(218, 9, 11, 15),
+                    Color.argb(192, 11, 14, 20),
+                    Color.argb(148, 11, 14, 20)
                 )
             )
             visibility = View.GONE
@@ -422,35 +410,25 @@ class PlayerActivity : ComponentActivity() {
         val drawerHeader = TextView(this).apply {
             text = "Channels (${channelNames.size})"
             setTextColor(Color.rgb(34, 197, 94))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(10), 0, dp(10), dp(12))
+            setPadding(dp(12), 0, dp(12), dp(10))
         }
         channelDrawer.addView(drawerHeader)
 
         drawerListView = ListView(this).apply {
-            divider = null
-            dividerHeight = dp(4)
+            divider = GradientDrawable().apply { setColor(Color.argb(18, 255, 255, 255)) }
+            dividerHeight = 1
             isFocusable = true
             isFocusableInTouchMode = true
             choiceMode = ListView.CHOICE_MODE_SINGLE
             selector = StateListDrawable().apply {
-                addState(
-                    intArrayOf(android.R.attr.state_focused),
-                    GradientDrawable().apply {
-                        setColor(Color.argb(56, 255, 255, 255))
-                        cornerRadius = 12f * density
-                        setStroke(dp(2), Color.argb(220, 56, 189, 248))
-                    }
-                )
-                addState(
-                    intArrayOf(android.R.attr.state_selected),
-                    GradientDrawable().apply {
-                        setColor(Color.argb(50, 255, 255, 255))
-                        cornerRadius = 12f * density
-                        setStroke(dp(2), Color.argb(210, 56, 189, 248))
-                    }
-                )
+                val highlight = GradientDrawable().apply {
+                    setColor(Color.argb(48, 255, 255, 255))
+                    cornerRadius = 10f * density
+                }
+                addState(intArrayOf(android.R.attr.state_focused), highlight)
+                addState(intArrayOf(android.R.attr.state_selected), highlight)
                 addState(intArrayOf(), GradientDrawable().apply { setColor(Color.TRANSPARENT) })
             }
         }
@@ -462,6 +440,7 @@ class PlayerActivity : ComponentActivity() {
 
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val row: LinearLayout
+                val activeBar: View
                 val logoImg: ImageView
                 val fallbackTv: TextView
                 val nameTv: TextView
@@ -470,6 +449,7 @@ class PlayerActivity : ComponentActivity() {
                 if (convertView is LinearLayout && convertView.tag is RowHolder) {
                     row = convertView
                     val h = convertView.tag as RowHolder
+                    activeBar = h.activeBar
                     logoImg = h.logoImg
                     fallbackTv = h.fallbackTv
                     nameTv = h.nameTv
@@ -478,33 +458,34 @@ class PlayerActivity : ComponentActivity() {
                     row = LinearLayout(this@PlayerActivity).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
-                        setPadding(dp(10), dp(8), dp(12), dp(8))
+                        setPadding(dp(8), dp(10), dp(12), dp(10))
+                        background = null
                     }
-                    val logoBox = FrameLayout(this@PlayerActivity).apply {
+                    activeBar = View(this@PlayerActivity).apply {
                         background = GradientDrawable().apply {
-                            setColor(Color.argb(34, 255, 255, 255))
-                            cornerRadius = 8f * density
+                            setColor(Color.rgb(34, 197, 94))
+                            cornerRadius = 2f * density
                         }
                     }
+                    val logoSlot = FrameLayout(this@PlayerActivity)
                     logoImg = ImageView(this@PlayerActivity).apply {
                         scaleType = ImageView.ScaleType.FIT_CENTER
-                        setPadding(dp(4), dp(3), dp(4), dp(3))
                     }
                     fallbackTv = TextView(this@PlayerActivity).apply {
                         text = "TV"
-                        setTextColor(Color.argb(170, 203, 213, 225))
+                        setTextColor(Color.argb(140, 203, 213, 225))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                         typeface = Typeface.DEFAULT_BOLD
                         gravity = Gravity.CENTER
                     }
-                    logoBox.addView(
+                    logoSlot.addView(
                         fallbackTv,
                         FrameLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT
                         )
                     )
-                    logoBox.addView(
+                    logoSlot.addView(
                         logoImg,
                         FrameLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -513,20 +494,24 @@ class PlayerActivity : ComponentActivity() {
                     )
 
                     nameTv = TextView(this@PlayerActivity).apply {
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
                     }
                     liveDot = TextView(this@PlayerActivity).apply {
                         text = "▶"
                         setTextColor(Color.rgb(34, 197, 94))
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                         typeface = Typeface.DEFAULT_BOLD
                     }
 
                     row.addView(
-                        logoBox,
-                        LinearLayout.LayoutParams(dp(44), dp(30)).apply { rightMargin = dp(10) }
+                        activeBar,
+                        LinearLayout.LayoutParams(dp(3), dp(22)).apply { rightMargin = dp(10) }
+                    )
+                    row.addView(
+                        logoSlot,
+                        LinearLayout.LayoutParams(dp(40), dp(28)).apply { rightMargin = dp(12) }
                     )
                     row.addView(
                         nameTv,
@@ -537,24 +522,17 @@ class PlayerActivity : ComponentActivity() {
                         LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.WRAP_CONTENT,
                             ViewGroup.LayoutParams.WRAP_CONTENT
-                        ).apply { leftMargin = dp(6) }
+                        ).apply { leftMargin = dp(8) }
                     )
-                    row.tag = RowHolder(logoImg, fallbackTv, nameTv, liveDot)
+                    row.tag = RowHolder(activeBar, logoImg, fallbackTv, nameTv, liveDot)
                 }
 
                 val isCurrent = position == currentIndex
                 val chName = channelNames[position]
                 val logoUrl = channelLogos.getOrNull(position).orEmpty()
 
-                row.background = GradientDrawable().apply {
-                    cornerRadius = 12f * density
-                    if (isCurrent) {
-                        setColor(Color.argb(56, 34, 197, 94))
-                        setStroke(dp(1), Color.argb(155, 34, 197, 94))
-                    } else {
-                        setColor(Color.argb(24, 255, 255, 255))
-                    }
-                }
+                activeBar.visibility = if (isCurrent) View.VISIBLE else View.INVISIBLE
+                row.setBackgroundColor(if (isCurrent) Color.argb(30, 34, 197, 94) else Color.TRANSPARENT)
                 nameTv.text = chName
                 nameTv.setTextColor(if (isCurrent) Color.rgb(134, 239, 172) else Color.WHITE)
                 nameTv.typeface = if (isCurrent) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
@@ -616,6 +594,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private data class RowHolder(
+        val activeBar: View,
         val logoImg: ImageView,
         val fallbackTv: TextView,
         val nameTv: TextView,
