@@ -4017,8 +4017,8 @@ private fun layoutTeamOnHorizontalPitch(
                     1 -> 0.50f
                     else -> 0.81f
                 }
-                4 -> 0.14f + idx * ((0.86f - 0.14f) / 3f)
-                else -> 0.12f + idx * ((0.88f - 0.12f) / (n - 1).coerceAtLeast(1).toFloat())
+                4 -> 0.14f + idx * ((0.82f - 0.14f) / 3f)
+                else -> 0.13f + idx * ((0.82f - 0.13f) / (n - 1).coerceAtLeast(1).toFloat())
             }
             out.add(
                 PositionedPlayer(
@@ -4182,6 +4182,7 @@ fun FotMobDarkPitchView(
             ) { measurables, constraints ->
                 val w = constraints.maxWidth
                 val h = constraints.maxHeight
+                val circleCenterOffsetPx = 17.dp.roundToPx() // Align the 34dp jersey circle center directly on cy
                 val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
                 val placeables = measurables.map { it.measure(childConstraints) }
                 layout(w, h) {
@@ -4190,7 +4191,7 @@ fun FotMobDarkPitchView(
                         val cx = (w * node.xFraction).toInt()
                         val cy = (h * node.yFraction).toInt()
                         val x = (cx - placeable.width / 2).coerceIn(0, (w - placeable.width).coerceAtLeast(0))
-                        val y = (cy - placeable.height / 2).coerceIn(0, (h - placeable.height).coerceAtLeast(0))
+                        val y = (cy - circleCenterOffsetPx).coerceIn(0, (h - placeable.height).coerceAtLeast(0))
                         placeable.placeRelative(x, y)
                     }
                 }
