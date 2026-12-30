@@ -10,7 +10,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
-import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
@@ -34,7 +33,6 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.effect.RgbMatrix
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -57,7 +55,6 @@ class PlayerActivity : ComponentActivity() {
     private var currentIndex: Int = 0
     private var triedHlsFallback = false
     private var userPaused = false
-    private var useColorFix = false
     private var bufferMode = 1 // 0 = Fast (3s), 1 = Balanced (8s, default), 2 = Large (15s)
     private var aspectMode = 0 // 0 = Fit, 1 = Fill, 2 = Zoom
     private var autoRetryCount = 0
@@ -82,7 +79,6 @@ class PlayerActivity : ComponentActivity() {
     private lateinit var barMetaText: TextView
     private lateinit var btnPlayPause: TextView
     private lateinit var btnChannels: TextView
-    private lateinit var btnColorFix: TextView
     private lateinit var btnBuffer: TextView
     private lateinit var btnAspect: TextView
     private lateinit var btnReload: TextView
@@ -109,7 +105,6 @@ class PlayerActivity : ComponentActivity() {
     }
 
     companion object {
-        private const val TAG = "JogaPlayer"
         private const val EXTRA_URL = "extra_url"
         private const val EXTRA_NAME = "extra_name"
         private const val EXTRA_LOGO = "extra_logo"
@@ -117,15 +112,6 @@ class PlayerActivity : ComponentActivity() {
         private const val EXTRA_NAMES = "extra_names"
         private const val EXTRA_LOGOS = "extra_logos"
         private const val EXTRA_INDEX = "extra_index"
-
-        // Exact BT.709 Cb <-> Cr (NV12 <-> NV21) chroma-swap inverse matrix (OpenGL 4x4 column-major).
-        // Fixes MediaTek Fire TV HEVC blue-skin / Smurf color inversion on GPU at full frame rate.
-        private val UV_SWAP_BT709_MATRIX = floatArrayOf(
-            0.0322f,  0.1726f,  1.1404f, 0f,
-            0.1082f,  0.9807f, -0.1275f, 0f,
-            0.8596f, -0.1533f, -0.0129f, 0f,
-            0f,       0f,       0f,      1f
-        )
 
         @Volatile
         private var activeInstance: PlayerActivity? = null
@@ -215,12 +201,13 @@ class PlayerActivity : ComponentActivity() {
         // Centered Translucent Buffering Card (with channel logo)
         bufferingOverlay = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
+            gravity = Gravity.CENTER_HORIZONTAL
+            minimumWidth = dp(280)
             setPadding(dp(28), dp(20), dp(28), dp(20))
             background = GradientDrawable().apply {
-                setColor(Color.argb(188, 10, 16, 28)) // ~74% translucent dark glass
+                setColor(Color.argb(196, 10, 14, 22))
                 cornerRadius = 18f * density
-                setStroke(dp(1), Color.argb(95, 255, 255, 255))
+                setStroke(dp(1), Color.argb(65, 255, 255, 255))
             }
         }
         bufferLogoView = ImageView(this).apply {
@@ -239,24 +226,36 @@ class PlayerActivity : ComponentActivity() {
         titleText = TextView(this).apply {
             text = channelName
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
             setPadding(0, dp(10), 0, dp(4))
         }
         statusText = TextView(this).apply {
             text = "Connecting to stream..."
             setTextColor(Color.rgb(186, 198, 214))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             gravity = Gravity.CENTER
+            maxLines = 1
         }
         bufferingOverlay.addView(
             bufferLogoView,
-            LinearLayout.LayoutParams(dp(76), dp(48)).apply { bottomMargin = dp(10) }
+            LinearLayout.LayoutParams(dp(76), dp(46)).apply { bottomMargin = dp(10) }
         )
-        bufferingOverlay.addView(spinner)
-        bufferingOverlay.addView(titleText)
-        bufferingOverlay.addView(statusText)
+        bufferingOverlay.addView(
+            spinner,
+            LinearLayout.LayoutParams(dp(40), dp(40))
+        )
+        bufferingOverlay.addView(
+            titleText,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        )
+        bufferingOverlay.addView(
+            statusText,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        )
         root.addView(
             bufferingOverlay,
             FrameLayout.LayoutParams(
@@ -431,9 +430,6 @@ class PlayerActivity : ComponentActivity() {
             closeControlsBar()
             openDrawer()
         }
-        btnColorFix = makeControlPill(Color.rgb(56, 189, 248)) {
-            toggleColorFix()
-        }
         btnBuffer = makeControlPill(Color.rgb(34, 197, 94)) {
             cycleBufferMode()
         }
@@ -445,7 +441,7 @@ class PlayerActivity : ComponentActivity() {
             closeControlsBar()
         }
 
-        val pills = listOf(btnPlayPause, btnChannels, btnColorFix, btnBuffer, btnAspect, btnReload)
+        val pills = listOf(btnPlayPause, btnChannels, btnBuffer, btnAspect, btnReload)
         pills.forEachIndexed { idx, pill ->
             val lp = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -673,7 +669,6 @@ class PlayerActivity : ComponentActivity() {
         val prefs = getSharedPreferences("player_prefs", Context.MODE_PRIVATE)
         bufferMode = prefs.getInt("buffer_mode", 1).coerceIn(0, 2)
         aspectMode = prefs.getInt("aspect_mode", 0).coerceIn(0, 2)
-        useColorFix = isChannelColorFixEnabled(currentUrl)
         applyAspectMode()
         updateCurrentChannelLogos()
         updateControlsUi()
@@ -755,8 +750,7 @@ class PlayerActivity : ComponentActivity() {
 
     private fun refreshPillVisual(pill: TextView, density: Float = resources.displayMetrics.density) {
         val accent = (pill.tag as? Int) ?: Color.rgb(34, 197, 94)
-        val active = (pill === btnColorFix && useColorFix) ||
-            (pill === btnBuffer && bufferMode != 1) ||
+        val active = (pill === btnBuffer && bufferMode != 1) ||
             (pill === btnAspect && aspectMode != 0) ||
             (pill === btnPlayPause && userPaused)
         pill.background = buildPillDrawable(density, pill.isFocused, active, accent)
@@ -773,13 +767,12 @@ class PlayerActivity : ComponentActivity() {
         barChannelTitle.text = "$channelName$pos"
         val metaParts = buildList {
             if (streamSpecBadge.isNotBlank()) add(streamSpecBadge)
-            if (useColorFix) add("Color Fix ON")
             add("Buffer: ${bufferShortLabel()}")
             add("UP/DOWN: Zap • BACK: Hide")
         }
         barMetaText.text = metaParts.joinToString("  •  ")
 
-        infoToastTitle.text = "$channelName$pos" + if (useColorFix) "  [Color Fix]" else ""
+        infoToastTitle.text = "$channelName$pos"
         if (streamSpecBadge.isNotBlank()) {
             infoToastSpec.text = streamSpecBadge
             infoToastSpec.visibility = View.VISIBLE
@@ -788,15 +781,14 @@ class PlayerActivity : ComponentActivity() {
         }
         infoToastHint.text = "OK: Controls  •  LEFT: Channels  •  UP/DOWN: Switch"
 
-        btnPlayPause.text = if (userPaused) "▶ Play" else "⏸ Pause"
-        btnChannels.text = "☰ Channels (${channelNames.size})"
-        btnColorFix.text = if (useColorFix) "Color Fix: ON" else "Color Fix: OFF"
+        btnPlayPause.text = if (userPaused) "Play" else "Pause"
+        btnChannels.text = "Channels (${channelNames.size})"
         btnBuffer.text = "Buffer: ${bufferShortLabel()}"
         btnAspect.text = "Aspect: ${aspectLabel()}"
-        btnReload.text = "↻ Reload"
+        btnReload.text = "Reload"
 
         val density = resources.displayMetrics.density
-        listOf(btnPlayPause, btnChannels, btnColorFix, btnBuffer, btnAspect, btnReload).forEach {
+        listOf(btnPlayPause, btnChannels, btnBuffer, btnAspect, btnReload).forEach {
             refreshPillVisual(it, density)
         }
     }
@@ -882,29 +874,6 @@ class PlayerActivity : ComponentActivity() {
         buildAndStartPlayer(activeUrl)
     }
 
-    private fun isChannelColorFixEnabled(url: String): Boolean {
-        val prefs = getSharedPreferences("player_prefs", Context.MODE_PRIVATE)
-        val set = prefs.getStringSet("color_fix_channels", emptySet()) ?: emptySet()
-        return url in set
-    }
-
-    private fun setChannelColorFixEnabled(url: String, enabled: Boolean) {
-        val prefs = getSharedPreferences("player_prefs", Context.MODE_PRIVATE)
-        val next = (prefs.getStringSet("color_fix_channels", emptySet()) ?: emptySet()).toMutableSet()
-        if (enabled) next.add(url) else next.remove(url)
-        prefs.edit().putStringSet("color_fix_channels", next).apply()
-    }
-
-    private fun toggleColorFix() {
-        useColorFix = !useColorFix
-        setChannelColorFixEnabled(currentUrl, useColorFix)
-        updateControlsUi()
-        Log.i(TAG, "Color Fix toggled -> $useColorFix for $channelName")
-        statusText.text = if (useColorFix) "Applying GPU Color Fix..." else "Disabling Color Fix..."
-        bufferingOverlay.visibility = View.VISIBLE
-        buildAndStartPlayer(activeUrl)
-    }
-
     @OptIn(UnstableApi::class)
     private fun buildAndStartPlayer(url: String) {
         releasePlayer()
@@ -934,16 +903,6 @@ class PlayerActivity : ComponentActivity() {
             .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
             .setLoadControl(loadControl)
             .build()
-
-        if (useColorFix) {
-            runCatching {
-                exoPlayer.setVideoEffects(
-                    listOf(RgbMatrix { _, _ -> UV_SWAP_BT709_MATRIX })
-                )
-            }.onFailure { err ->
-                Log.w(TAG, "Failed to attach GPU Color Fix effect", err)
-            }
-        }
 
         player = exoPlayer
         playerView.player = exoPlayer
@@ -1040,20 +999,11 @@ class PlayerActivity : ComponentActivity() {
         triedHlsFallback = false
         autoRetryCount = 0
         userPaused = false
-        val desiredColorFix = isChannelColorFixEnabled(currentUrl)
         titleText.text = channelName
         updateCurrentChannelLogos()
         drawerAdapter?.notifyDataSetChanged()
-        if (desiredColorFix != useColorFix) {
-            useColorFix = desiredColorFix
-            updateControlsUi()
-            statusText.text = "Switching channel..."
-            bufferingOverlay.visibility = View.VISIBLE
-            buildAndStartPlayer(activeUrl)
-        } else {
-            updateControlsUi()
-            rebufferStream("Switching channel...")
-        }
+        updateControlsUi()
+        rebufferStream("Switching channel...")
         showInfoToastBriefly()
     }
 
