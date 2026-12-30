@@ -354,6 +354,10 @@ fun SoccerTvApp(viewModel: MainViewModel) {
     var navExpanded by remember { mutableStateOf(false) }
     val railWidth by animateDpAsState(targetValue = if (navExpanded) 230.dp else 76.dp, label = "railWidth")
     val channelsFirstGroupFocus = remember { FocusRequester() }
+    val matchesTabFocus = remember { FocusRequester() }
+    val favoritesTabFocus = remember { FocusRequester() }
+    val channelsTabFocus = remember { FocusRequester() }
+    val sourcesTabFocus = remember { FocusRequester() }
 
     BackHandler {
         if (state.selectedTab != AppTab.MATCHES) {
@@ -500,6 +504,18 @@ fun SoccerTvApp(viewModel: MainViewModel) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .focusProperties {
+                        // Entering the sidebar from anywhere in content always focuses the currently open tab
+                        enter = {
+                            when (state.selectedTab) {
+                                AppTab.MATCHES -> matchesTabFocus
+                                AppTab.FAVORITES -> favoritesTabFocus
+                                AppTab.CHANNELS -> channelsTabFocus
+                                AppTab.SOURCES -> sourcesTabFocus
+                            }
+                        }
+                    }
+                    .focusGroup()
                     .onFocusChanged { navExpanded = it.hasFocus }
                     .onPreviewKeyEvent { keyEvent ->
                         if (keyEvent.type == KeyEventType.KeyDown &&
@@ -548,6 +564,7 @@ fun SoccerTvApp(viewModel: MainViewModel) {
                         icon = Icons.Default.SportsSoccer,
                         selected = state.selectedTab == AppTab.MATCHES,
                         expanded = navExpanded,
+                        modifier = Modifier.focusRequester(matchesTabFocus),
                         onClick = { viewModel.selectTab(AppTab.MATCHES) }
                     )
                     SideNavItem(
@@ -555,6 +572,7 @@ fun SoccerTvApp(viewModel: MainViewModel) {
                         icon = Icons.Default.Star,
                         selected = state.selectedTab == AppTab.FAVORITES,
                         expanded = navExpanded,
+                        modifier = Modifier.focusRequester(favoritesTabFocus),
                         onClick = { viewModel.selectTab(AppTab.FAVORITES) }
                     )
                     SideNavItem(
@@ -562,6 +580,7 @@ fun SoccerTvApp(viewModel: MainViewModel) {
                         icon = Icons.Default.LiveTv,
                         selected = state.selectedTab == AppTab.CHANNELS,
                         expanded = navExpanded,
+                        modifier = Modifier.focusRequester(channelsTabFocus),
                         onClick = { viewModel.selectTab(AppTab.CHANNELS) }
                     )
                     SideNavItem(
@@ -569,6 +588,7 @@ fun SoccerTvApp(viewModel: MainViewModel) {
                         icon = Icons.Default.Settings,
                         selected = state.selectedTab == AppTab.SOURCES,
                         expanded = navExpanded,
+                        modifier = Modifier.focusRequester(sourcesTabFocus),
                         onClick = { viewModel.selectTab(AppTab.SOURCES) }
                     )
                 }
@@ -609,6 +629,7 @@ fun SideNavItem(
     icon: ImageVector,
     selected: Boolean,
     expanded: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -624,7 +645,7 @@ fun SideNavItem(
     }
 
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .graphicsLayer {
                 scaleX = if (focused) 1.03f else 1f
