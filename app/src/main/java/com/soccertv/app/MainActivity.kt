@@ -2088,6 +2088,7 @@ fun ChannelRowCard(
     channel: Channel,
     subtitle: String,
     isFavorite: Boolean = false,
+    rowModifier: Modifier = Modifier,
     onToggleFavorite: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
@@ -2098,7 +2099,7 @@ fun ChannelRowCard(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Surface(
-            modifier = Modifier
+            modifier = rowModifier
                 .weight(1f)
                 .onFocusChanged { focused = it.isFocused }
                 .clip(RoundedCornerShape(10.dp))
@@ -2559,6 +2560,7 @@ fun FavoritesScreen(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun AllChannelsScreen(
     channels: List<Channel>,
@@ -2687,6 +2689,9 @@ fun AllChannelsScreen(
             }
         } else {
             // Two-Pane TiviMate 6.0 Layout: Left = Obsidian Glass Groups Column, Right = Channels
+            val selectedGroupFocus = remember { FocusRequester() }
+            val firstChannelFocus = remember { FocusRequester() }
+            val groupListState = rememberLazyListState()
             Row(
                 modifier = Modifier.fillMaxSize(),
                 horizontalArrangement = Arrangement.spacedBy(18.dp)
@@ -2704,6 +2709,15 @@ fun AllChannelsScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(horizontal = 10.dp, vertical = 12.dp)
+                            .focusProperties {
+                                // Returning from Channels -> Groups always focuses the currently selected group
+                                enter = {
+                                    val targetKey = if (selectedGroup == favKey) favKey else "grp_$selectedGroup"
+                                    val visible = groupListState.layoutInfo.visibleItemsInfo.any { it.key == targetKey }
+                                    if (visible) selectedGroupFocus else FocusRequester.Default
+                                }
+                            }
+                            .focusGroup()
                     ) {
                         Text(
                             text = "GROUPS  •  ${visibleGroupNames.size}",
@@ -2713,23 +2727,26 @@ fun AllChannelsScreen(
                             letterSpacing = 0.8.sp,
                             modifier = Modifier.padding(bottom = 10.dp, start = 8.dp)
                         )
-                        val groupListState = rememberLazyListState()
                         LazyColumn(
                             state = groupListState,
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                             contentPadding = PaddingValues(bottom = 16.dp)
                         ) {
                             item(key = favKey) {
+                                val favMod = Modifier
+                                    .focusRequester(firstGroupFocusRequester)
+                                    .then(if (selectedGroup == favKey) Modifier.focusRequester(selectedGroupFocus) else Modifier)
                                 ChannelGroupRow(
                                     label = "Favorites",
                                     count = favList.size,
                                     isFavoritesGroup = true,
                                     selected = selectedGroup == favKey,
-                                    modifier = Modifier.focusRequester(firstGroupFocusRequester),
+                                    modifier = favMod,
                                     onFocused = { selectedGroup = favKey },
                                     onClick = {
                                         selectedGroup = favKey
-                                        focusManager.moveFocus(FocusDirection.Right)
+                                        val jumped = runCatching { firstChannelFocus.requestFocus(); true }.getOrDefault(false)
+                                        if (!jumped) focusManager.moveFocus(FocusDirection.Right)
                                     }
                                 )
                             }
@@ -2739,10 +2756,12 @@ fun AllChannelsScreen(
                                     count = groupedMap[grp]?.size ?: 0,
                                     isFavoritesGroup = false,
                                     selected = selectedGroup == grp,
+                                    modifier = if (selectedGroup == grp) Modifier.focusRequester(selectedGroupFocus) else Modifier,
                                     onFocused = { selectedGroup = grp },
                                     onClick = {
                                         selectedGroup = grp
-                                        focusManager.moveFocus(FocusDirection.Right)
+                                        val jumped = runCatching { firstChannelFocus.requestFocus(); true }.getOrDefault(false)
+                                        if (!jumped) focusManager.moveFocus(FocusDirection.Right)
                                     }
                                 )
                             }
@@ -2790,7 +2809,16 @@ fun AllChannelsScreen(
                         }
                     } else {
                         Surface(
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .focusProperties {
+                                    // Moving Right from any group into Channels always lands on the 1st channel at the top
+                                    enter = {
+                                        val firstVisible = channelListState.layoutInfo.visibleItemsInfo.any { it.index == 0 }
+                                        if (activeChannels.isNotEmpty() && firstVisible) firstChannelFocus else FocusRequester.Default
+                                    }
+                                }
+                                .focusGroup(),
                             shape = RoundedCornerShape(16.dp),
                             color = PanelDark,
                             border = BorderStroke(0.8.dp, HairlineBorder)
@@ -2806,6 +2834,7 @@ fun AllChannelsScreen(
                                             channel = ch,
                                             subtitle = ch.groupTitle.ifBlank { "Live TV" },
                                             isFavorite = ch.id in favoriteChannels,
+                                            rowModifier = if (idx == 0) Modifier.focusRequester(firstChannelFocus) else Modifier,
                                             onToggleFavorite = { onToggleFavoriteChannel(ch.id) },
                                             onClick = { onPlayChannel(ch, activeChannels, idx) }
                                         )
