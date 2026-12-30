@@ -32,12 +32,14 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 
 class PlayerActivity : ComponentActivity() {
 
     private var player: ExoPlayer? = null
+    private lateinit var playerView: PlayerView
     private var currentUrl: String = ""
     private var activeUrl: String = ""
     private var channelName: String = ""
@@ -46,6 +48,7 @@ class PlayerActivity : ComponentActivity() {
     private var currentIndex: Int = 0
     private var triedHlsFallback = false
     private var userPaused = false
+    private var useSoftwareVideo = false
 
     private lateinit var bufferingOverlay: LinearLayout
     private lateinit var titleText: TextView
@@ -53,6 +56,7 @@ class PlayerActivity : ComponentActivity() {
     private lateinit var controlsBar: LinearLayout
     private lateinit var barTitle: TextView
     private lateinit var channelDrawer: LinearLayout
+    private lateinit var drawerDecoderBtn: TextView
     private lateinit var drawerListView: ListView
     private var drawerAdapter: ArrayAdapter<String>? = null
 
@@ -132,7 +136,7 @@ class PlayerActivity : ComponentActivity() {
             setBackgroundColor(Color.BLACK)
         }
 
-        val playerView = PlayerView(this).apply {
+        playerView = PlayerView(this).apply {
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -227,9 +231,38 @@ class PlayerActivity : ComponentActivity() {
             setTextColor(Color.rgb(34, 197, 94))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(12, 0, 12, (12 * density).toInt())
+            setPadding(12, 0, 12, (8 * density).toInt())
         }
         channelDrawer.addView(drawerHeader)
+
+        drawerDecoderBtn = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+            isFocusable = true
+            isClickable = true
+            setPadding((14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt(), (10 * density).toInt())
+            background = GradientDrawable().apply {
+                setColor(Color.argb(255, 22, 32, 50))
+                cornerRadius = 12f * density
+                setStroke((1.5f * density).toInt(), Color.argb(180, 56, 189, 248))
+            }
+            setOnClickListener {
+                toggleSoftwareVideoDecoder()
+                closeDrawer()
+            }
+            setOnFocusChangeListener { v, hasFocus ->
+                (v.background as? GradientDrawable)?.setStroke(
+                    ((if (hasFocus) 2.5f else 1.2f) * density).toInt(),
+                    if (hasFocus) Color.WHITE else Color.argb(160, 56, 189, 248)
+                )
+            }
+        }
+        val decLp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = (10 * density).toInt() }
+        channelDrawer.addView(drawerDecoderBtn, decLp)
 
         drawerListView = ListView(this).apply {
             divider = null
@@ -278,6 +311,46 @@ class PlayerActivity : ComponentActivity() {
 
         setContentView(root)
 
+        useSoftwareVideo = isChannelSoftwarePreferred(currentUrl)
+        updateDecoderUi()
+        buildAndStartPlayer(activeUrl)
+    }
+
+    private fun isChannelSoftwarePreferred(url: String): Boolean {
+        val prefs = getSharedPreferences("player_prefs", Context.MODE_PRIVATE)
+        val set = prefs.getStringSet("sw_channels", emptySet()) ?: emptySet()
+        return url in set
+    }
+
+    private fun setChannelSoftwarePreferred(url: String, sw: Boolean) {
+        val prefs = getSharedPreferences("player_prefs", Context.MODE_PRIVATE)
+        val next = (prefs.getStringSet("sw_channels", emptySet()) ?: emptySet()).toMutableSet()
+        if (sw) next.add(url) else next.remove(url)
+        prefs.edit().putStringSet("sw_channels", next).apply()
+    }
+
+    private fun updateDecoderUi() {
+        val modeText = if (useSoftwareVideo) "SW (Color Fix)" else "HW (Fast)"
+        val nextAction = if (useSoftwareVideo) "Switch to HW" else "Switch to SW (Fix Blue Tint)"
+        drawerDecoderBtn.text = "Decoder: $modeText  •  $nextAction"
+        barTitle.text = formatBarText()
+    }
+
+    private fun toggleSoftwareVideoDecoder() {
+        useSoftwareVideo = !useSoftwareVideo
+        setChannelSoftwarePreferred(currentUrl, useSoftwareVideo)
+        updateDecoderUi()
+        val msg = if (useSoftwareVideo) "Switching to Software video (color fix)..." else "Switching to Hardware video..."
+        statusText.text = msg
+        bufferingOverlay.visibility = View.VISIBLE
+        buildAndStartPlayer(activeUrl)
+        showControlsTemporarily()
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun buildAndStartPlayer(url: String) {
+        releasePlayer()
+
         val httpFactory = DefaultHttpDataSource.Factory()
             .setUserAgent("VLC/3.0.18 LibVLC/3.0.18")
             .setAllowCrossProtocolRedirects(true)
@@ -286,6 +359,28 @@ class PlayerActivity : ComponentActivity() {
 
         val renderersFactory = DefaultRenderersFactory(this)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+            .setEnableDecoderFallback(true)
+            .apply {
+                if (useSoftwareVideo) {
+                    setMediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
+                        val all = MediaCodecSelector.DEFAULT.getDecoderInfos(
+                            mimeType,
+                            requiresSecureDecoder,
+                            requiresTunnelingDecoder
+                        )
+                        if (mimeType.startsWith("video/", ignoreCase = true)) {
+                            val sw = all.filter {
+                                it.softwareOnly ||
+                                    it.name.startsWith("OMX.google.", ignoreCase = true) ||
+                                    it.name.startsWith("c2.android.", ignoreCase = true)
+                            }
+                            sw.ifEmpty { all }
+                        } else {
+                            all
+                        }
+                    }
+                }
+            }
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
@@ -347,12 +442,13 @@ class PlayerActivity : ComponentActivity() {
             }
         })
 
-        playUrl(activeUrl)
+        playUrl(url)
     }
 
     private fun formatBarText(): String {
         val pos = if (channelUrls.size > 1) " (${currentIndex + 1}/${channelUrls.size})" else ""
-        return "$channelName$pos   •   LEFT: Channels   •   UP/DOWN: Switch   •   OK: Play/Pause   •   RIGHT: Re-buffer"
+        val dec = if (useSoftwareVideo) "[SW]" else "[HW]"
+        return "$channelName$pos $dec  •  LEFT: Channels  •  MENU: HW/SW  •  UP/DOWN: Switch  •  OK: Pause"
     }
 
     private fun openDrawer() {
@@ -373,10 +469,19 @@ class PlayerActivity : ComponentActivity() {
         activeUrl = currentUrl
         channelName = channelNames.getOrElse(currentIndex) { "Channel ${currentIndex + 1}" }
         triedHlsFallback = false
+        val desiredSw = isChannelSoftwarePreferred(currentUrl)
         titleText.text = channelName
-        barTitle.text = formatBarText()
         drawerAdapter?.notifyDataSetChanged()
-        rebufferStream("Switching channel...")
+        if (desiredSw != useSoftwareVideo) {
+            useSoftwareVideo = desiredSw
+            updateDecoderUi()
+            statusText.text = "Switching channel..."
+            bufferingOverlay.visibility = View.VISIBLE
+            buildAndStartPlayer(activeUrl)
+        } else {
+            updateDecoderUi()
+            rebufferStream("Switching channel...")
+        }
         showControlsTemporarily()
     }
 
@@ -458,8 +563,9 @@ class PlayerActivity : ComponentActivity() {
                 showControlsTemporarily()
                 return true
             }
-            KeyEvent.KEYCODE_MENU -> {
-                showControlsTemporarily()
+            KeyEvent.KEYCODE_MENU,
+            KeyEvent.KEYCODE_INFO -> {
+                toggleSoftwareVideoDecoder()
                 return true
             }
             KeyEvent.KEYCODE_BACK -> {

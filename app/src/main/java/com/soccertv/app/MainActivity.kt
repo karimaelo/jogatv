@@ -1399,11 +1399,11 @@ fun MatchCard(
 
     val homeLogoReq = remember(match.homeLogo) {
         if (match.homeLogo.isBlank()) null
-        else ImageRequest.Builder(context).data(match.homeLogo).allowHardware(false).build()
+        else ImageRequest.Builder(context).data(match.homeLogo).size(128, 128).allowHardware(false).build()
     }
     val awayLogoReq = remember(match.awayLogo) {
         if (match.awayLogo.isBlank()) null
-        else ImageRequest.Builder(context).data(match.awayLogo).allowHardware(false).build()
+        else ImageRequest.Builder(context).data(match.awayLogo).size(128, 128).allowHardware(false).build()
     }
     val localTime = remember(match.startTimeMs) {
         if (match.startTimeMs == 0L) "" else {
