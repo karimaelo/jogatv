@@ -456,10 +456,12 @@ class SoccerScheduleRepository {
             fun parseTeam(obj: JsonObject): TeamLineup {
                 val teamObj = obj["team"]?.jsonObject
                 val tName = teamObj?.get("displayName")?.jsonPrimitive?.contentOrNull ?: "Team"
-                val tColor = pickUsableTeamColor(
-                    teamObj?.get("color")?.jsonPrimitive?.contentOrNull,
-                    teamObj?.get("alternateColor")?.jsonPrimitive?.contentOrNull
-                )
+                val rawPrimary = teamObj?.get("color")?.jsonPrimitive?.contentOrNull?.trim()?.removePrefix("#").orEmpty()
+                val tColor = if (rawPrimary.length == 6 && rawPrimary.toIntOrNull(16) != null) {
+                    rawPrimary
+                } else {
+                    pickUsableTeamColor(rawPrimary, teamObj?.get("alternateColor")?.jsonPrimitive?.contentOrNull)
+                }
                 val tLogo = teamObj?.get("logo")?.jsonPrimitive?.contentOrNull
                     ?: teamObj?.get("logos")?.jsonArray?.firstOrNull()?.jsonObject?.get("href")?.jsonPrimitive?.contentOrNull
                     ?: ""

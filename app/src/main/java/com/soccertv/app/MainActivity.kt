@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -1349,7 +1350,10 @@ fun FilterChipButton(
         }
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 15.dp, vertical = 8.dp),
+            modifier = Modifier.padding(
+                horizontal = if (label.isBlank()) 11.dp else 14.dp,
+                vertical = 8.dp
+            ),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (icon != null) {
@@ -1363,18 +1367,23 @@ fun FilterChipButton(
                     },
                     modifier = Modifier.size(16.dp)
                 )
-                Spacer(Modifier.width(6.dp))
+                if (label.isNotBlank()) Spacer(Modifier.width(6.dp))
             }
-            Text(
-                text = label,
-                color = when {
-                    focused -> BgDark
-                    selected -> AccentGreen
-                    else -> Color.White
-                },
-                fontSize = 13.sp,
-                fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium
-            )
+            if (label.isNotBlank()) {
+                Text(
+                    text = label,
+                    color = when {
+                        focused -> BgDark
+                        selected -> AccentGreen
+                        else -> Color.White
+                    },
+                    fontSize = 13.sp,
+                    fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -1562,17 +1571,18 @@ fun MatchCard(
         else -> if (datePrefix.isNotBlank() && localTime.isNotBlank()) "$datePrefix $localTime" else localTime
     }
 
-    Card(
+    Surface(
         modifier = modifier
             .graphicsLayer {
                 scaleX = if (focused) 1.035f else 1f
                 scaleY = if (focused) 1.035f else 1f
             }
+            .clip(RoundedCornerShape(14.dp))
             .onFocusChanged { focused = it.isFocused }
             .clickable { onClick() }
             .focusable(),
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF161A21)),
+        color = Color(0xFF161A21),
         border = BorderStroke(
             width = if (focused) 2.5.dp else 0.8.dp,
             color = when {
@@ -2004,7 +2014,7 @@ fun MatchDetailScreen(
                 )
             }
             FilterChipButton(
-                label = if (showSearch) "Hide Search" else "Search All (${allChannels.size})",
+                label = "",
                 selected = showSearch,
                 icon = Icons.Default.Search,
                 onClick = {
@@ -3774,10 +3784,19 @@ fun LineupsView(
 
     var showBenchList by remember { mutableStateOf(false) }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        val cardWidthModifier = if (showBenchList) {
+            Modifier.fillMaxWidth()
+        } else {
+            Modifier.fillMaxWidth().widthIn(max = 660.dp)
+        }
+
         // FotMob-style dark header bar: Home Crest + Name + Formation | Pitch / Bench Toggle | Formation + Away Name + Crest
         Surface(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = cardWidthModifier,
             shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = if (showBenchList) 16.dp else 0.dp, bottomEnd = if (showBenchList) 16.dp else 0.dp),
             color = Color(0xFF171A20),
             border = BorderStroke(0.8.dp, HairlineBorder)
@@ -3885,7 +3904,10 @@ fun LineupsView(
                 away = lineups.away,
                 homeColorHex = lineups.home?.teamColor?.ifBlank { homeColorFallback } ?: homeColorFallback,
                 awayColorHex = lineups.away?.teamColor?.ifBlank { awayColorFallback } ?: awayColorFallback,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 660.dp)
+                    .weight(1f)
             )
         }
     }
@@ -4076,9 +4098,9 @@ fun FotMobDarkPitchView(
                     style = stroke
                 )
 
-                // Left & Right 18-yard penalty boxes (FotMob ratio: 15% width x 50% height, flush on edges)
-                val boxW = w * 0.15f
+                // Left & Right 18-yard penalty boxes (proportional to pitch height so never over-stretched on wide screens)
                 val boxH = h * 0.50f
+                val boxW = (boxH * 0.44f).coerceAtMost(w * 0.145f)
                 val boxTop = (h - boxH) / 2f
                 drawRoundRect(
                     color = lineColor,
@@ -4095,9 +4117,9 @@ fun FotMobDarkPitchView(
                     style = stroke
                 )
 
-                // Left & Right 6-yard goal boxes (FotMob ratio: 6.2% width x 23.5% height)
-                val sixW = w * 0.062f
+                // Left & Right 6-yard goal boxes (proportional to pitch height)
                 val sixH = h * 0.235f
+                val sixW = (sixH * 0.40f).coerceAtMost(w * 0.058f)
                 val sixTop = (h - sixH) / 2f
                 drawRoundRect(
                     color = lineColor,
