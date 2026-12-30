@@ -10,6 +10,7 @@ import com.soccertv.app.data.ChannelMatcher
 import com.soccertv.app.data.CloudProfile
 import com.soccertv.app.data.CloudSession
 import com.soccertv.app.data.CloudSyncRepository
+import com.soccertv.app.data.LeagueStandings
 import com.soccertv.app.data.MatchLineups
 import com.soccertv.app.data.MatchedChannel
 import com.soccertv.app.data.PlaylistRepository
@@ -18,6 +19,7 @@ import com.soccertv.app.data.ScheduleSource
 import com.soccertv.app.data.SoccerMatch
 import com.soccertv.app.data.SoccerScheduleRepository
 import com.soccertv.app.data.SourceType
+import com.soccertv.app.data.StandingRow
 import com.soccertv.app.data.WebConsoleServer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -36,6 +38,7 @@ import java.time.format.DateTimeFormatter
 enum class AppTab {
     MATCHES,
     FAVORITES,
+    TABLES,
     CHANNELS,
     SOURCES
 }
@@ -69,6 +72,11 @@ data class MainUiState(
     val isMatchingChannels: Boolean = false,
     val matchLineups: MatchLineups? = null,
     val isLoadingLineups: Boolean = false,
+    val matchStandings: LeagueStandings? = null,
+    val isLoadingMatchStandings: Boolean = false,
+    val selectedTableLeagueCode: String = "eng.1",
+    val leagueStandings: LeagueStandings? = null,
+    val isLoadingStandings: Boolean = false,
     val isSyncingSource: Boolean = false,
     val statusMessage: String? = null,
     val cloudEmail: String? = null,
@@ -98,6 +106,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     @Volatile
     private var lastCatalogSignature: String = ""
+
+    @Volatile
+    private var rawLeagueStandings: LeagueStandings? = null
+
+    @Volatile
+    private var rawMatchStandings: LeagueStandings? = null
+
+    val standingsLeagues: List<SoccerScheduleRepository.LeagueSpec>
+        get() = scheduleRepo.standingsLeagues
 
     private var pairingJob: Job? = null
 
@@ -233,8 +250,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         .getOrNull()
                     if (refreshed != null) {
                         val nowStr = LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a"))
-                        _uiState.update {
-                            it.copy(matches = refreshed, lastRefreshedTime = nowStr)
+                        _uiState.update { st ->
+                            st.copy(
+                                matches = refreshed,
+                                lastRefreshedTime = nowStr,
+                                leagueStandings = rawLeagueStandings?.let { applyLiveMatchesOverlay(it, refreshed) } ?: st.leagueStandings,
+                                matchStandings = rawMatchStandings?.let { applyLiveMatchesOverlay(it, refreshed) } ?: st.matchStandings
+                            )
                         }
                     }
                 }
@@ -303,6 +325,104 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectTab(tab: AppTab) {
         _uiState.update { it.copy(selectedTab = tab, statusMessage = null) }
+        if (tab == AppTab.TABLES && _uiState.value.leagueStandings == null && !_uiState.value.isLoadingStandings) {
+            val preferredCode = _uiState.value.favoriteLeagues
+                .firstNotNullOfOrNull { fav -> scheduleRepo.resolveEspnLeagueCode("", fav) }
+                ?: _uiState.value.selectedTableLeagueCode
+            loadLeagueStandings(preferredCode)
+        }
+    }
+
+    fun loadLeagueStandings(leagueCode: String, forceRefresh: Boolean = false) {
+        if (!forceRefresh && _uiState.value.selectedTableLeagueCode == leagueCode && _uiState.value.leagueStandings != null) {
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(selectedTableLeagueCode = leagueCode, isLoadingStandings = true) }
+            val fetched = scheduleRepo.fetchLeagueStandings(leagueCode)
+            rawLeagueStandings = fetched
+            val withLive = fetched?.let { applyLiveMatchesOverlay(it, _uiState.value.matches) }
+            _uiState.update {
+                if (it.selectedTableLeagueCode == leagueCode) {
+                    it.copy(leagueStandings = withLive, isLoadingStandings = false)
+                } else it
+            }
+        }
+    }
+
+    fun loadMatchStandings(match: SoccerMatch) {
+        if (_uiState.value.matchStandings != null && _uiState.value.selectedMatch?.id == match.id) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingMatchStandings = true) }
+            val fetched = scheduleRepo.fetchLeagueStandings(match.leagueCode, match.leagueName)
+            rawMatchStandings = fetched
+            val withLive = fetched?.let { applyLiveMatchesOverlay(it, _uiState.value.matches) }
+            _uiState.update {
+                if (it.selectedMatch?.id == match.id) {
+                    it.copy(matchStandings = withLive, isLoadingMatchStandings = false)
+                } else it
+            }
+        }
+    }
+
+    private fun applyLiveMatchesOverlay(
+        base: LeagueStandings,
+        matches: List<SoccerMatch>
+    ): LeagueStandings {
+        val liveLeagueMatches = matches.filter { m ->
+            m.statusState == "in" &&
+                (scheduleRepo.resolveEspnLeagueCode(m.leagueCode, m.leagueName) == base.leagueCode)
+        }
+        if (liveLeagueMatches.isEmpty()) return base.copy(hasLiveOverlay = false)
+
+        // Map each live team name -> (deltaPoints, deltaGD, isWin, isDraw, isLoss, scoreText)
+        data class LiveDelta(val pts: Int, val gd: Int, val w: Int, val d: Int, val l: Int, val score: String)
+        val liveByTeam = HashMap<String, LiveDelta>()
+        for (m in liveLeagueMatches) {
+            val hs = m.homeScore.toIntOrNull() ?: 0
+            val ascr = m.awayScore.toIntOrNull() ?: 0
+            val homeDelta = when {
+                hs > ascr -> LiveDelta(3, hs - ascr, 1, 0, 0, "$hs-$ascr")
+                hs < ascr -> LiveDelta(0, hs - ascr, 0, 0, 1, "$hs-$ascr")
+                else -> LiveDelta(1, 0, 0, 1, 0, "$hs-$ascr")
+            }
+            val awayDelta = when {
+                ascr > hs -> LiveDelta(3, ascr - hs, 1, 0, 0, "$ascr-$hs")
+                ascr < hs -> LiveDelta(0, ascr - hs, 0, 0, 1, "$ascr-$hs")
+                else -> LiveDelta(1, 0, 0, 1, 0, "$ascr-$hs")
+            }
+            liveByTeam[m.homeTeam.lowercase()] = homeDelta
+            if (m.homeKey.isNotBlank()) liveByTeam[m.homeKey.lowercase()] = homeDelta
+            liveByTeam[m.awayTeam.lowercase()] = awayDelta
+            if (m.awayKey.isNotBlank()) liveByTeam[m.awayKey.lowercase()] = awayDelta
+        }
+
+        var appliedAny = false
+        val updatedRows = base.rows.map { row ->
+            val delta = liveByTeam[row.teamName.lowercase()]
+            if (delta != null) {
+                appliedAny = true
+                row.copy(
+                    played = row.played + 1,
+                    wins = row.wins + delta.w,
+                    draws = row.draws + delta.d,
+                    losses = row.losses + delta.l,
+                    goalDiff = row.goalDiff + delta.gd,
+                    points = row.points + delta.pts,
+                    isLive = true,
+                    liveDeltaPoints = delta.pts,
+                    liveScoreText = delta.score
+                )
+            } else {
+                row
+            }
+        }
+        if (!appliedAny) return base.copy(hasLiveOverlay = false)
+
+        val resorted = updatedRows
+            .sortedWith(compareByDescending<StandingRow> { it.points }.thenByDescending { it.goalDiff }.thenBy { it.rank })
+            .mapIndexed { idx, r -> r.copy(rank = idx + 1) }
+        return base.copy(rows = resorted, hasLiveOverlay = true)
     }
 
     fun selectDate(date: LocalDate) {
@@ -396,13 +516,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun closeMatch() {
+        rawMatchStandings = null
         _uiState.update {
             it.copy(
                 selectedMatch = null,
                 matchedChannels = emptyList(),
                 isMatchingChannels = false,
                 matchLineups = null,
-                isLoadingLineups = false
+                isLoadingLineups = false,
+                matchStandings = null,
+                isLoadingMatchStandings = false
             )
         }
     }

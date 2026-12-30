@@ -57,6 +57,120 @@ class SoccerScheduleRepository {
         LeagueSpec("sco.1", "Scottish Premiership")
     )
 
+    val standingsLeagues = listOf(
+        LeagueSpec("eng.1", "English Premier League"),
+        LeagueSpec("uefa.champions", "UEFA Champions League"),
+        LeagueSpec("esp.1", "Spanish LALIGA"),
+        LeagueSpec("ita.1", "Italian Serie A"),
+        LeagueSpec("ger.1", "German Bundesliga"),
+        LeagueSpec("fra.1", "French Ligue 1"),
+        LeagueSpec("uefa.europa", "UEFA Europa League"),
+        LeagueSpec("ksa.1", "Saudi Pro League"),
+        LeagueSpec("usa.1", "MLS"),
+        LeagueSpec("ned.1", "Dutch Eredivisie"),
+        LeagueSpec("por.1", "Portuguese Primeira Liga"),
+        LeagueSpec("eng.2", "English League Championship"),
+        LeagueSpec("sco.1", "Scottish Premiership"),
+        LeagueSpec("mex.1", "Mexican Liga BBVA MX")
+    )
+
+    fun resolveEspnLeagueCode(leagueCode: String, leagueName: String = ""): String? {
+        if (leagueCode.contains(".")) return leagueCode
+        val lower = leagueName.lowercase()
+        return when {
+            lower.contains("premier league") && !lower.contains("egypt") && !lower.contains("scottish") -> "eng.1"
+            lower.contains("champions league") -> "uefa.champions"
+            lower.contains("europa league") -> "uefa.europa"
+            lower.contains("laliga") || lower.contains("la liga") -> "esp.1"
+            lower.contains("serie a") -> "ita.1"
+            lower.contains("bundesliga") -> "ger.1"
+            lower.contains("ligue 1") -> "fra.1"
+            lower.contains("saudi") -> "ksa.1"
+            lower.contains("mls") -> "usa.1"
+            lower.contains("eredivisie") -> "ned.1"
+            lower.contains("primeira") || lower.contains("portuguese liga") -> "por.1"
+            lower.contains("championship") -> "eng.2"
+            lower.contains("scottish") -> "sco.1"
+            lower.contains("liga mx") || lower.contains("liga bbva mx") -> "mex.1"
+            else -> null
+        }
+    }
+
+    suspend fun fetchLeagueStandings(
+        leagueCode: String,
+        leagueName: String = ""
+    ): LeagueStandings? = withContext(Dispatchers.IO) {
+        val code = resolveEspnLeagueCode(leagueCode, leagueName) ?: return@withContext null
+        runCatching {
+            val url = "https://site.api.espn.com/apis/v2/sports/soccer/$code/standings"
+            val request = Request.Builder()
+                .url(url)
+                .header("User-Agent", "JogaTV/1.0")
+                .build()
+            val body = client.newCall(request).execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext null
+                resp.body?.string() ?: return@withContext null
+            }
+            val root = json.parseToJsonElement(body).jsonObject
+            val title = root["name"]?.jsonPrimitive?.contentOrNull
+                ?.takeIf { it.isNotBlank() }
+                ?: leagueName.ifBlank { standingsLeagues.firstOrNull { it.code == code }?.displayName ?: code }
+            val children = root["children"]?.jsonArray ?: return@withContext null
+            val rows = mutableListOf<StandingRow>()
+            for (child in children) {
+                val entries = child.jsonObject["standings"]?.jsonObject?.get("entries")?.jsonArray ?: continue
+                for (entryElem in entries) {
+                    val entry = entryElem.jsonObject
+                    val teamObj = entry["team"]?.jsonObject ?: continue
+                    val tName = teamObj["displayName"]?.jsonPrimitive?.contentOrNull
+                        ?: teamObj["name"]?.jsonPrimitive?.contentOrNull ?: continue
+                    val tLogo = teamObj["logos"]?.jsonArray?.firstOrNull()?.jsonObject
+                        ?.get("href")?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val statMap = HashMap<String, String>()
+                    entry["stats"]?.jsonArray?.forEach { sElem ->
+                        val s = sElem.jsonObject
+                        val key = s["name"]?.jsonPrimitive?.contentOrNull ?: return@forEach
+                        val v = s["displayValue"]?.jsonPrimitive?.contentOrNull
+                            ?: s["value"]?.jsonPrimitive?.contentOrNull
+                            ?: ""
+                        statMap[key] = v
+                    }
+                    fun intStat(key: String): Int =
+                        statMap[key]?.replace("+", "")?.toDoubleOrNull()?.toInt() ?: 0
+
+                    val noteObj = entry["note"]?.jsonObject
+                    val noteColor = noteObj?.get("color")?.jsonPrimitive?.contentOrNull
+                        ?.replace("##", "#")
+                        ?.trim()
+                        .orEmpty()
+                    val noteDesc = noteObj?.get("description")?.jsonPrimitive?.contentOrNull.orEmpty()
+
+                    rows.add(
+                        StandingRow(
+                            rank = intStat("rank"),
+                            teamName = tName,
+                            teamLogo = tLogo,
+                            played = intStat("gamesPlayed"),
+                            wins = intStat("wins"),
+                            draws = intStat("ties"),
+                            losses = intStat("losses"),
+                            goalDiff = intStat("pointDifferential"),
+                            points = intStat("points"),
+                            zoneColor = noteColor,
+                            zoneLabel = noteDesc
+                        )
+                    )
+                }
+            }
+            if (rows.isEmpty()) return@withContext null
+            val sorted = rows
+                .distinctBy { it.teamName }
+                .sortedWith(compareByDescending<StandingRow> { it.points }.thenByDescending { it.goalDiff }.thenBy { it.rank })
+                .mapIndexed { idx, r -> r.copy(rank = idx + 1) }
+            LeagueStandings(leagueCode = code, leagueName = title, rows = sorted)
+        }.getOrNull()
+    }
+
     suspend fun fetchAllTeamsWithLogos(): Map<String, String> = withContext(Dispatchers.IO) {
         val deferred = leagues.map { league ->
             async {

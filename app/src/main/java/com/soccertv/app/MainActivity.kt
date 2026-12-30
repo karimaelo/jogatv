@@ -62,6 +62,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PowerSettingsNew
@@ -145,12 +146,15 @@ import kotlin.math.cos
 import kotlin.math.sin
 import com.soccertv.app.data.Channel
 import com.soccertv.app.data.ChannelMatcher
+import com.soccertv.app.data.LeagueStandings
 import com.soccertv.app.data.MatchLineups
 import com.soccertv.app.data.MatchedChannel
 import com.soccertv.app.data.PlaylistSource
 import com.soccertv.app.data.ScheduleSource
 import com.soccertv.app.data.SoccerMatch
+import com.soccertv.app.data.SoccerScheduleRepository
 import com.soccertv.app.data.SourceType
+import com.soccertv.app.data.StandingRow
 import com.soccertv.app.data.TeamLineup
 import java.time.Instant
 import java.time.LocalDate
@@ -344,12 +348,15 @@ fun SoccerTvApp(viewModel: MainViewModel) {
             isMatchingChannels = state.isMatchingChannels,
             matchLineups = state.matchLineups,
             isLoadingLineups = state.isLoadingLineups,
+            matchStandings = state.matchStandings,
+            isLoadingStandings = state.isLoadingMatchStandings,
             allChannels = state.channels,
             favoriteTeams = state.favoriteTeams,
             favoriteChannels = state.favoriteChannels,
             onToggleFavorite = { viewModel.toggleFavoriteTeam(it) },
             onToggleFavoriteChannel = { viewModel.toggleFavoriteChannel(it) },
             onLoadLineups = { viewModel.loadLineups(state.selectedMatch!!) },
+            onLoadStandings = { viewModel.loadMatchStandings(state.selectedMatch!!) },
             onPlayChannel = { ch, list, idx -> PlayerActivity.launch(context, ch.streamUrl, ch.name, list, idx) },
             onBack = { viewModel.closeMatch() }
         )
@@ -361,6 +368,7 @@ fun SoccerTvApp(viewModel: MainViewModel) {
     val channelsFirstGroupFocus = remember { FocusRequester() }
     val matchesTabFocus = remember { FocusRequester() }
     val favoritesTabFocus = remember { FocusRequester() }
+    val tablesTabFocus = remember { FocusRequester() }
     val channelsTabFocus = remember { FocusRequester() }
     val sourcesTabFocus = remember { FocusRequester() }
 
@@ -432,6 +440,16 @@ fun SoccerTvApp(viewModel: MainViewModel) {
                     teamLogos = state.teamLogos,
                     onToggleFavorite = { viewModel.toggleFavoriteTeam(it) },
                     onMatchClick = { viewModel.openMatch(it) }
+                )
+                AppTab.TABLES -> TablesScreen(
+                    leagues = viewModel.standingsLeagues,
+                    favoriteLeagues = state.favoriteLeagues,
+                    favoriteTeams = state.favoriteTeams,
+                    selectedLeagueCode = state.selectedTableLeagueCode,
+                    standings = state.leagueStandings,
+                    isLoading = state.isLoadingStandings,
+                    onSelectLeague = { viewModel.loadLeagueStandings(it) },
+                    onRefresh = { viewModel.loadLeagueStandings(state.selectedTableLeagueCode, forceRefresh = true) }
                 )
                 AppTab.CHANNELS -> AllChannelsScreen(
                     channels = state.channels,
@@ -515,6 +533,7 @@ fun SoccerTvApp(viewModel: MainViewModel) {
                             when (state.selectedTab) {
                                 AppTab.MATCHES -> matchesTabFocus
                                 AppTab.FAVORITES -> favoritesTabFocus
+                                AppTab.TABLES -> tablesTabFocus
                                 AppTab.CHANNELS -> channelsTabFocus
                                 AppTab.SOURCES -> sourcesTabFocus
                             }
@@ -579,6 +598,14 @@ fun SoccerTvApp(viewModel: MainViewModel) {
                         expanded = navExpanded,
                         modifier = Modifier.focusRequester(favoritesTabFocus),
                         onClick = { viewModel.selectTab(AppTab.FAVORITES) }
+                    )
+                    SideNavItem(
+                        label = "Tables",
+                        icon = Icons.Default.Leaderboard,
+                        selected = state.selectedTab == AppTab.TABLES,
+                        expanded = navExpanded,
+                        modifier = Modifier.focusRequester(tablesTabFocus),
+                        onClick = { viewModel.selectTab(AppTab.TABLES) }
                     )
                     SideNavItem(
                         label = "Channels",
@@ -1873,18 +1900,22 @@ fun MatchDetailScreen(
     isMatchingChannels: Boolean,
     matchLineups: MatchLineups?,
     isLoadingLineups: Boolean,
+    matchStandings: LeagueStandings?,
+    isLoadingStandings: Boolean,
     allChannels: List<Channel>,
     favoriteTeams: Set<String>,
     favoriteChannels: Set<String>,
     onToggleFavorite: (String) -> Unit,
     onToggleFavoriteChannel: (String) -> Unit,
     onLoadLineups: () -> Unit,
+    onLoadStandings: () -> Unit,
     onPlayChannel: (Channel, List<Channel>, Int) -> Unit,
     onBack: () -> Unit
 ) {
     var showSearch by remember { mutableStateOf(false) }
     var showFavoritesOnly by remember { mutableStateOf(false) }
     var showLineups by remember { mutableStateOf(false) }
+    var showTable by remember { mutableStateOf(false) }
     var manualQuery by remember { mutableStateOf("") }
     val localTime = remember(match.startTimeMs) {
         if (match.startTimeMs == 0L) "" else {
@@ -1987,10 +2018,11 @@ fun MatchDetailScreen(
             )
             FilterChipButton(
                 label = "Channels",
-                selected = !showLineups && !showFavoritesOnly && !showSearch,
+                selected = !showLineups && !showTable && !showFavoritesOnly && !showSearch,
                 icon = Icons.Default.LiveTv,
                 onClick = {
                     showLineups = false
+                    showTable = false
                     showFavoritesOnly = false
                     showSearch = false
                     manualQuery = ""
@@ -2002,9 +2034,22 @@ fun MatchDetailScreen(
                 icon = Icons.Default.SportsSoccer,
                 onClick = {
                     showLineups = true
+                    showTable = false
                     showFavoritesOnly = false
                     showSearch = false
                     onLoadLineups()
+                }
+            )
+            FilterChipButton(
+                label = if (isLoadingStandings) "Table..." else "Table",
+                selected = showTable,
+                icon = Icons.Default.Leaderboard,
+                onClick = {
+                    showTable = true
+                    showLineups = false
+                    showFavoritesOnly = false
+                    showSearch = false
+                    onLoadStandings()
                 }
             )
             if (favoriteChannels.isNotEmpty()) {
@@ -2013,6 +2058,7 @@ fun MatchDetailScreen(
                     selected = showFavoritesOnly,
                     onClick = {
                         showLineups = false
+                        showTable = false
                         showFavoritesOnly = !showFavoritesOnly
                         if (showFavoritesOnly) {
                             showSearch = false
@@ -2027,6 +2073,7 @@ fun MatchDetailScreen(
                 icon = Icons.Default.Search,
                 onClick = {
                     showLineups = false
+                    showTable = false
                     showFavoritesOnly = false
                     showSearch = !showSearch
                     if (!showSearch) manualQuery = ""
@@ -2044,6 +2091,17 @@ fun MatchDetailScreen(
                 awayLogoFallback = match.awayLogo,
                 homeColorFallback = match.homeColor,
                 awayColorFallback = match.awayColor
+            )
+            return
+        }
+
+        if (showTable) {
+            StandingsTableView(
+                standings = matchStandings,
+                isLoading = isLoadingStandings,
+                favoriteTeams = favoriteTeams,
+                highlightTeams = setOf(match.homeTeam, match.awayTeam, match.homeKey, match.awayKey),
+                modifier = Modifier.fillMaxSize()
             )
             return
         }
@@ -2622,6 +2680,428 @@ fun FavoritesScreen(
                             modifier = Modifier.width(196.dp),
                             onClick = { onMatchClick(match) }
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun TablesScreen(
+    leagues: List<SoccerScheduleRepository.LeagueSpec>,
+    favoriteLeagues: Set<String>,
+    favoriteTeams: Set<String>,
+    selectedLeagueCode: String,
+    standings: LeagueStandings?,
+    isLoading: Boolean,
+    onSelectLeague: (String) -> Unit,
+    onRefresh: () -> Unit
+) {
+    var showLeaguePicker by remember { mutableStateOf(false) }
+    val orderedLeagues = remember(leagues, favoriteLeagues) {
+        leagues.sortedWith(
+            compareByDescending<SoccerScheduleRepository.LeagueSpec> { it.displayName in favoriteLeagues }
+                .thenBy { leagues.indexOf(it) }
+        )
+    }
+    val currentLeagueTitle = remember(selectedLeagueCode, leagues, standings) {
+        standings?.leagueName?.takeIf { it.isNotBlank() }
+            ?: leagues.firstOrNull { it.code == selectedLeagueCode }?.displayName
+            ?: "League Table"
+    }
+
+    if (showLeaguePicker) {
+        val firstFocus = remember { FocusRequester() }
+        LaunchedEffect(Unit) {
+            delay(40)
+            runCatching { firstFocus.requestFocus() }
+        }
+        AlertDialog(
+            onDismissRequest = { showLeaguePicker = false },
+            containerColor = DialogGlass,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Text("Select League Table", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            },
+            text = {
+                LazyColumn(
+                    modifier = Modifier.height(340.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(orderedLeagues.size, key = { orderedLeagues[it].code }) { idx ->
+                        val spec = orderedLeagues[idx]
+                        val isFav = spec.displayName in favoriteLeagues
+                        val isSel = spec.code == selectedLeagueCode
+                        LeagueMenuOptionRow(
+                            label = if (isFav) "${spec.displayName} ★" else spec.displayName,
+                            logoUrl = "",
+                            count = null,
+                            selected = isSel,
+                            modifier = if (isSel || idx == 0) Modifier.focusRequester(firstFocus) else Modifier,
+                            onClick = {
+                                onSelectLeague(spec.code)
+                                showLeaguePicker = false
+                            }
+                        )
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showLeaguePicker = false }) {
+                    Text("Close", color = MutedText)
+                }
+            }
+        )
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FilterChipButton(
+                    label = "$currentLeagueTitle ▾",
+                    selected = true,
+                    icon = Icons.Default.Leaderboard,
+                    onClick = { showLeaguePicker = true }
+                )
+                if (standings?.hasLiveOverlay == true) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .background(LiveRed.copy(alpha = 0.18f), RoundedCornerShape(20.dp))
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .background(LiveRed, CircleShape)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "LIVE TABLE",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+            FilterChipButton(
+                label = "Refresh",
+                selected = false,
+                icon = Icons.Default.Refresh,
+                onClick = onRefresh
+            )
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        StandingsTableView(
+            standings = standings,
+            isLoading = isLoading,
+            favoriteTeams = favoriteTeams,
+            highlightTeams = emptySet(),
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+}
+
+private fun resolveZoneBarColor(zoneColorHex: String, zoneLabel: String): Color {
+    val label = zoneLabel.lowercase()
+    return when {
+        label.contains("champions") -> AccentGreen
+        label.contains("europa") || label.contains("conference") || label.contains("playoff") -> Color(0xFF38BDF8)
+        label.contains("relegation") -> LiveRed
+        zoneColorHex.isNotBlank() -> {
+            val clean = zoneColorHex.trim().removePrefix("#")
+            if (clean.length == 6) {
+                clean.toIntOrNull(16)?.let { Color(0xFF000000.toInt() or it) } ?: Color.Transparent
+            } else Color.Transparent
+        }
+        else -> Color.Transparent
+    }
+}
+
+@Composable
+fun StandingsTableView(
+    standings: LeagueStandings?,
+    isLoading: Boolean,
+    favoriteTeams: Set<String>,
+    highlightTeams: Set<String> = emptySet(),
+    modifier: Modifier = Modifier
+) {
+    if (isLoading) {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator(color = AccentGreen)
+                Spacer(Modifier.height(10.dp))
+                Text("Loading live table...", color = MutedText, fontSize = 14.sp)
+            }
+        }
+        return
+    }
+    if (standings == null || standings.rows.isEmpty()) {
+        Surface(
+            modifier = modifier,
+            shape = RoundedCornerShape(16.dp),
+            color = PanelDark,
+            border = BorderStroke(0.8.dp, HairlineBorder)
+        ) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        imageVector = Icons.Default.Leaderboard,
+                        contentDescription = null,
+                        tint = MutedText,
+                        modifier = Modifier.size(34.dp)
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = "No league table available for this competition",
+                        color = Color.White,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Cup / knockout matches don't have a standings table.",
+                        color = MutedText,
+                        fontSize = 13.sp
+                    )
+                }
+            }
+        }
+        return
+    }
+
+    val highlightLower = remember(highlightTeams) {
+        highlightTeams.filter { it.isNotBlank() }.map { it.lowercase() }.toSet()
+    }
+    val favLower = remember(favoriteTeams) {
+        favoriteTeams.map { it.lowercase() }.toSet()
+    }
+
+    Box(modifier = modifier, contentAlignment = Alignment.TopCenter) {
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 780.dp),
+            shape = RoundedCornerShape(16.dp),
+            color = PanelDark,
+            border = BorderStroke(0.8.dp, HairlineBorder)
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Header strip
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF171B22))
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = standings.leagueName,
+                            color = Color.White,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (standings.hasLiveOverlay) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .background(LiveRed.copy(alpha = 0.22f), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .background(LiveRed, CircleShape)
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = "LIVE • As it stands",
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = "${standings.rows.size} teams",
+                        color = MutedText,
+                        fontSize = 12.sp
+                    )
+                }
+
+                // Column Labels
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Spacer(Modifier.width(7.dp))
+                    Text("#", color = MutedText, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(28.dp))
+                    Text("TEAM", color = MutedText, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text("P", color = MutedText, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(42.dp))
+                    Text("W", color = MutedText, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(38.dp))
+                    Text("D", color = MutedText, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(38.dp))
+                    Text("L", color = MutedText, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(38.dp))
+                    Text("PTS", color = AccentGreen, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(46.dp))
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(0.8.dp)
+                        .background(HairlineBorder)
+                )
+
+                // Standings Rows
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(vertical = 4.dp)
+                ) {
+                    items(standings.rows.size, key = { idx -> "${standings.leagueCode}_${standings.rows[idx].teamName}" }) { idx ->
+                        val row = standings.rows[idx]
+                        val isMatchTeam = row.teamName.lowercase() in highlightLower
+                        val isFav = row.teamName.lowercase() in favLower
+                        val zoneBar = resolveZoneBarColor(row.zoneColor, row.zoneLabel)
+                        var focused by remember { mutableStateOf(false) }
+
+                        Column {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onFocusChanged { focused = it.isFocused }
+                                    .focusable()
+                                    .background(
+                                        when {
+                                            focused -> Color.White.copy(alpha = 0.14f)
+                                            isMatchTeam -> AccentGreen.copy(alpha = 0.14f)
+                                            else -> Color.Transparent
+                                        }
+                                    )
+                                    .padding(horizontal = 16.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                // Qualification / relegation zone bar
+                                Box(
+                                    modifier = Modifier
+                                        .width(3.dp)
+                                        .height(22.dp)
+                                        .background(zoneBar, RoundedCornerShape(2.dp))
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "${row.rank}",
+                                    color = if (focused || isMatchTeam) Color.White else MutedText,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.width(26.dp)
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    if (row.teamLogo.isNotBlank()) {
+                                        AsyncImage(
+                                            model = row.teamLogo,
+                                            contentDescription = row.teamName,
+                                            modifier = Modifier.size(22.dp),
+                                            contentScale = ContentScale.Fit
+                                        )
+                                        Spacer(Modifier.width(10.dp))
+                                    }
+                                    Text(
+                                        text = row.teamName,
+                                        color = if (isMatchTeam || focused) Color.White else Color(0xFFE5E7EB),
+                                        fontSize = 14.sp,
+                                        fontWeight = if (isMatchTeam || isFav || focused) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (isFav) {
+                                        Spacer(Modifier.width(6.dp))
+                                        Icon(
+                                            imageVector = Icons.Default.Star,
+                                            contentDescription = null,
+                                            tint = GoldStar,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    }
+                                    if (row.isLive) {
+                                        Spacer(Modifier.width(8.dp))
+                                        val liveTint = when (row.liveDeltaPoints) {
+                                            3 -> AccentGreen
+                                            1 -> Color(0xFFF59E0B)
+                                            else -> LiveRed
+                                        }
+                                        Text(
+                                            text = "LIVE ${row.liveScoreText}",
+                                            color = liveTint,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier
+                                                .background(liveTint.copy(alpha = 0.16f), RoundedCornerShape(6.dp))
+                                                .padding(horizontal = 6.dp, vertical = 1.5.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "${row.played}",
+                                    color = if (row.isLive) Color.White else Color(0xFFD1D5DB),
+                                    fontSize = 13.5.sp,
+                                    fontWeight = if (row.isLive) FontWeight.Bold else FontWeight.Normal,
+                                    modifier = Modifier.width(42.dp)
+                                )
+                                Text(
+                                    text = "${row.wins}",
+                                    color = MutedText,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.width(38.dp)
+                                )
+                                Text(
+                                    text = "${row.draws}",
+                                    color = MutedText,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.width(38.dp)
+                                )
+                                Text(
+                                    text = "${row.losses}",
+                                    color = MutedText,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.width(38.dp)
+                                )
+                                Text(
+                                    text = "${row.points}",
+                                    color = if (row.isLive) AccentGreen else Color.White,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.width(46.dp)
+                                )
+                            }
+                            if (idx < standings.rows.lastIndex) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp)
+                                        .height(0.5.dp)
+                                        .background(Color.White.copy(alpha = 0.05f))
+                                )
+                            }
+                        }
                     }
                 }
             }

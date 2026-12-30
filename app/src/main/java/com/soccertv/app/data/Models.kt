@@ -86,3 +86,29 @@ data class MatchLineups(
     val home: TeamLineup?,
     val away: TeamLineup?
 )
+
+@Immutable
+data class StandingRow(
+    val rank: Int,
+    val teamName: String,
+    val teamLogo: String,
+    val played: Int,
+    val wins: Int,
+    val draws: Int,
+    val losses: Int,
+    val goalDiff: Int,
+    val points: Int,
+    val zoneColor: String = "",
+    val zoneLabel: String = "",
+    val isLive: Boolean = false,
+    val liveDeltaPoints: Int = 0,
+    val liveScoreText: String = ""
+)
+
+@Immutable
+data class LeagueStandings(
+    val leagueCode: String,
+    val leagueName: String,
+    val rows: List<StandingRow>,
+    val hasLiveOverlay: Boolean = false
+)
