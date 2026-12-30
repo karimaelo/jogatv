@@ -18,6 +18,7 @@ rules_version = '2';
 //   - favoriteTeams: list (required, size <= 500) - favorite team identifiers
 //   - favoriteChannels: list (required, size <= 500) - favorite channel IDs
 //   - favoriteChannelNames: map (optional, size <= 500) - channelId -> display name
+//   - hiddenGroups: list (optional, size <= 500) - hidden channel group names
 //
 // Subcollection: users/{userId}/catalog
 // Document ID: 'meta' or 'chunk_0' .. 'chunk_24'
@@ -126,7 +127,8 @@ service cloud.firestore {
                'favoriteLeagues',
                'favoriteTeams',
                'favoriteChannels',
-               'favoriteChannelNames'
+               'favoriteChannelNames',
+               'hiddenGroups'
              ]) &&
              hasRequiredFields([
                'email',
@@ -146,7 +148,8 @@ service cloud.firestore {
              isValidList(data.favoriteTeams, 500) &&
              isValidList(data.favoriteChannels, 500) &&
              (!('favoriteChannelNames' in data) ||
-              (data.favoriteChannelNames is map && data.favoriteChannelNames.size() <= 500));
+              (data.favoriteChannelNames is map && data.favoriteChannelNames.size() <= 500)) &&
+             (!('hiddenGroups' in data) || isValidList(data.hiddenGroups, 500));
     }
 
     // Validate /users/{userId}/catalog/meta document on both create and update

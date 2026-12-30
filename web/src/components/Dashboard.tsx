@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { motion } from "motion/react";
-import { CheckCircle2, FolderOpen, GripVertical, LoaderCircle, LogOut, Plus, Radio, Search, Shield, Star, Trash2, Trophy, Tv, X } from "lucide-react";
+import { CheckCircle2, Eye, EyeOff, FolderOpen, GripVertical, LoaderCircle, LogOut, Plus, Radio, Search, Shield, Star, Trash2, Trophy, Tv, X } from "lucide-react";
 import { JogaLogo } from "./JogaLogo";
 import { cn } from "@/lib/utils";
 
@@ -36,6 +36,7 @@ export type CloudProfile = {
   favoriteTeams: string[];
   favoriteChannels: string[];
   favoriteChannelNames: Record<string, string>;
+  hiddenGroups: string[];
 };
 
 const DEFAULT_LEAGUES = [
@@ -115,6 +116,7 @@ export function Dashboard({
   const [chQuery, setChQuery] = useState("");
   const [selectedGroupIdx, setSelectedGroupIdx] = useState<number>(0);
   const [groupFilter, setGroupFilter] = useState("");
+  const [groupVisFilter, setGroupVisFilter] = useState<"all" | "visible" | "hidden">("all");
   const [visibleLimit, setVisibleLimit] = useState(80);
   const [orderedFavs, setOrderedFavs] = useState<string[]>(profile.favoriteChannels);
   const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -144,6 +146,18 @@ export function Dashboard({
   };
 
   const favChannelSet = useMemo(() => new Set(profile.favoriteChannels), [profile.favoriteChannels]);
+  const hiddenGroupSet = useMemo(() => new Set(profile.hiddenGroups || []), [profile.hiddenGroups]);
+
+  const toggleGroupHidden = (groupName: string) => {
+    const isHidden = hiddenGroupSet.has(groupName);
+    const next = isHidden
+      ? (profile.hiddenGroups || []).filter((g) => g !== groupName)
+      : [...(profile.hiddenGroups || []), groupName];
+    onSaveProfile(
+      { ...profile, hiddenGroups: next },
+      isHidden ? `Unhid group '${groupName}' on TV.` : `Hid group '${groupName}' on TV.`,
+    );
+  };
 
   const groupCounts = useMemo(() => {
     const counts = new Array<number>(catalog.groups.length).fill(0);
@@ -156,9 +170,14 @@ export function Dashboard({
   const filteredGroups = useMemo(() => {
     const q = groupFilter.trim().toLowerCase();
     return catalog.groups
-      .map((name, idx) => ({ name, idx, count: groupCounts[idx] || 0 }))
-      .filter((g) => !q || g.name.toLowerCase().includes(q));
-  }, [catalog.groups, groupCounts, groupFilter]);
+      .map((name, idx) => ({ name, idx, count: groupCounts[idx] || 0, hidden: hiddenGroupSet.has(name) }))
+      .filter((g) => {
+        if (q && !g.name.toLowerCase().includes(q)) return false;
+        if (groupVisFilter === "visible" && g.hidden) return false;
+        if (groupVisFilter === "hidden" && !g.hidden) return false;
+        return true;
+      });
+  }, [catalog.groups, groupCounts, groupFilter, groupVisFilter, hiddenGroupSet]);
 
   const displayedChannels = useMemo(() => {
     const q = chQuery.trim().toLowerCase();
@@ -674,63 +693,151 @@ export function Dashboard({
                   />
                 </div>
 
-                <div className="mt-4 grid gap-4 md:grid-cols-[260px_1fr]">
-                  {/* Left: Channel Groups */}
+                <div className="mt-4 grid gap-4 md:grid-cols-[290px_1fr]">
+                  {/* Left: Channel Groups with Hide/Unhide Controls */}
                   <div className="rounded-[14px] border border-[#262925] bg-[#0c0d0c] p-3">
-                    <div className="mb-2 flex items-center justify-between">
+                    <div className="mb-2 flex items-center justify-between gap-2">
                       <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#8d908a]">
                         <FolderOpen className="size-3.5 text-[#9dff3a]" /> Groups ({catalog.groups.length})
                       </span>
+                      {hiddenGroupSet.size > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => onSaveProfile({ ...profile, hiddenGroups: [] }, "All channel groups are now visible on TV.")}
+                          className="text-[11px] font-semibold text-[#9dff3a] hover:underline"
+                        >
+                          Show all
+                        </button>
+                      )}
                     </div>
+                    <p className="mb-2.5 text-[11px] leading-relaxed text-[#8d908a]">
+                      Click the eye icon to hide a group from TV browsing. Search &amp; match broadcasters still find its channels.
+                    </p>
                     <input
                       type="text"
                       value={groupFilter}
                       onChange={(e) => setGroupFilter(e.target.value)}
                       placeholder="Filter groups..."
-                      className="mb-2.5 h-9 w-full rounded-lg border border-[#262925] bg-[#161816] px-3 text-xs text-[#ecede8] outline-none focus:border-[#9dff3a]"
+                      className="mb-2 h-9 w-full rounded-lg border border-[#262925] bg-[#161816] px-3 text-xs text-[#ecede8] outline-none focus:border-[#9dff3a]"
                     />
+                    <div className="mb-2.5 grid grid-cols-3 gap-1 rounded-lg bg-[#121412] p-1 text-[11px]">
+                      {(
+                        [
+                          ["all", `All (${catalog.groups.length})`],
+                          ["visible", `Shown (${Math.max(0, catalog.groups.length - hiddenGroupSet.size)})`],
+                          ["hidden", `Hidden (${hiddenGroupSet.size})`],
+                        ] as const
+                      ).map(([key, lbl]) => (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => setGroupVisFilter(key)}
+                          className={cn(
+                            "rounded-md py-1 font-semibold transition-colors",
+                            groupVisFilter === key
+                              ? "bg-[#9dff3a]/20 text-[#d9ffad]"
+                              : "text-[#8d908a] hover:text-[#ecede8]",
+                          )}
+                        >
+                          {lbl}
+                        </button>
+                      ))}
+                    </div>
                     <div className="max-h-[380px] space-y-1 overflow-y-auto pr-1">
                       {filteredGroups.map((g) => {
                         const active = !chQuery.trim() && g.idx === selectedGroupIdx;
                         return (
-                          <button
+                          <div
                             key={g.idx}
-                            type="button"
-                            onClick={() => {
-                              setSelectedGroupIdx(g.idx);
-                              setChQuery("");
-                              setVisibleLimit(80);
-                            }}
                             className={cn(
-                              "flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition-colors",
+                              "flex w-full items-center gap-1 rounded-lg pr-1 transition-colors",
                               active
-                                ? "bg-[#9dff3a]/15 font-bold text-[#d9ffad]"
-                                : "text-[#ecede8] hover:bg-[#1a1c1a]",
+                                ? "bg-[#9dff3a]/15"
+                                : g.hidden
+                                  ? "bg-[#121412]/60 hover:bg-[#1a1c1a]"
+                                  : "hover:bg-[#1a1c1a]",
                             )}
                           >
-                            <span className="truncate">{g.name}</span>
-                            <span className={cn("shrink-0 text-[11px]", active ? "text-[#9dff3a]" : "text-[#8d908a]")}>
-                              {g.count}
-                            </span>
-                          </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedGroupIdx(g.idx);
+                                setChQuery("");
+                                setVisibleLimit(80);
+                              }}
+                              className={cn(
+                                "flex min-w-0 flex-1 items-center justify-between gap-2 px-2.5 py-2 text-left text-xs font-medium",
+                                active
+                                  ? "font-bold text-[#d9ffad]"
+                                  : g.hidden
+                                    ? "text-[#8d908a] line-through decoration-[#8d908a]/60"
+                                    : "text-[#ecede8]",
+                              )}
+                            >
+                              <span className="truncate">{g.name}</span>
+                              <span className={cn("shrink-0 text-[11px]", active ? "text-[#9dff3a]" : "text-[#8d908a]")}>
+                                {g.count}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => toggleGroupHidden(g.name)}
+                              title={g.hidden ? "Unhide group on TV" : "Hide group on TV"}
+                              aria-label={g.hidden ? `Unhide ${g.name}` : `Hide ${g.name}`}
+                              className={cn(
+                                "grid size-7 shrink-0 place-items-center rounded-md transition-colors",
+                                g.hidden
+                                  ? "bg-amber-400/15 text-amber-300 hover:bg-amber-400/25"
+                                  : "text-[#8d908a] hover:bg-[#262925] hover:text-[#ecede8]",
+                              )}
+                            >
+                              {g.hidden ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                            </button>
+                          </div>
                         );
                       })}
+                      {filteredGroups.length === 0 && (
+                        <p className="py-4 text-center text-xs text-[#8d908a]">No groups match this filter.</p>
+                      )}
                     </div>
                   </div>
 
                   {/* Right: Channels in Selected Group or Search Results */}
                   <div className="rounded-[14px] border border-[#262925] bg-[#0c0d0c] p-3">
-                    <div className="mb-2.5 flex items-center justify-between gap-2">
+                    <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
                       <span className="truncate text-xs font-bold text-[#9dff3a]">
                         {chQuery.trim()
                           ? `Search Results (${displayedChannels.length})`
                           : `${catalog.groups[selectedGroupIdx] || "Channels"} (${displayedChannels.length})`}
                       </span>
+                      {!chQuery.trim() && catalog.groups[selectedGroupIdx] && (
+                        <button
+                          type="button"
+                          onClick={() => toggleGroupHidden(catalog.groups[selectedGroupIdx])}
+                          className={cn(
+                            "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors",
+                            hiddenGroupSet.has(catalog.groups[selectedGroupIdx])
+                              ? "border-amber-400/50 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25"
+                              : "border-[#262925] bg-[#161816] text-[#8d908a] hover:border-[#9dff3a]/50 hover:text-[#ecede8]",
+                          )}
+                        >
+                          {hiddenGroupSet.has(catalog.groups[selectedGroupIdx]) ? (
+                            <>
+                              <EyeOff className="size-3.5" /> Hidden on TV • Unhide
+                            </>
+                          ) : (
+                            <>
+                              <Eye className="size-3.5" /> Hide Group on TV
+                            </>
+                          )}
+                        </button>
+                      )}
                     </div>
                     <div className="max-h-[420px] space-y-1.5 overflow-y-auto pr-1">
                       {displayedChannels.slice(0, visibleLimit).map((ch) => {
                         const isFav = favChannelSet.has(ch.id);
                         const grpName = catalog.groups[ch.groupIdx] || "";
+                        const grpHidden = hiddenGroupSet.has(grpName);
                         return (
                           <div
                             key={ch.id}
@@ -744,7 +851,14 @@ export function Dashboard({
                             <div className="min-w-0">
                               <div className="truncate text-sm font-medium text-[#ecede8]">{ch.name}</div>
                               {chQuery.trim() && grpName && (
-                                <div className="truncate text-[11px] text-[#8d908a]">{grpName}</div>
+                                <div className="flex items-center gap-1.5 truncate text-[11px] text-[#8d908a]">
+                                  <span className="truncate">{grpName}</span>
+                                  {grpHidden && (
+                                    <span className="shrink-0 rounded bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                                      Hidden group
+                                    </span>
+                                  )}
+                                </div>
                               )}
                             </div>
                             <button

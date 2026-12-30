@@ -36,6 +36,7 @@ class PlaylistRepository(private val context: Context) {
     private val favoritesFile = File(context.filesDir, "favorite_teams.json")
     private val favoriteLeaguesFile = File(context.filesDir, "favorite_leagues.json")
     private val favoriteChannelsFile = File(context.filesDir, "favorite_channels.json")
+    private val hiddenGroupsFile = File(context.filesDir, "hidden_groups.json")
 
     suspend fun getSources(): List<PlaylistSource> = withContext(Dispatchers.IO) {
         if (!sourcesFile.exists()) return@withContext emptyList()
@@ -206,6 +207,17 @@ class PlaylistRepository(private val context: Context) {
 
     suspend fun saveFavoriteChannels(channelIds: Set<String>) = withContext(Dispatchers.IO) {
         favoriteChannelsFile.writeText(json.encodeToString(channelIds))
+    }
+
+    suspend fun getHiddenGroups(): Set<String> = withContext(Dispatchers.IO) {
+        if (!hiddenGroupsFile.exists()) return@withContext emptySet()
+        runCatching {
+            json.decodeFromString<Set<String>>(hiddenGroupsFile.readText())
+        }.getOrDefault(emptySet())
+    }
+
+    suspend fun saveHiddenGroups(groups: Set<String>) = withContext(Dispatchers.IO) {
+        hiddenGroupsFile.writeText(json.encodeToString(groups))
     }
 
     suspend fun applyCloudSources(

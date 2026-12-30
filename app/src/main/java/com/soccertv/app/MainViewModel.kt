@@ -54,6 +54,7 @@ data class MainUiState(
     val favoriteTeams: Set<String> = emptySet(),
     val favoriteLeagues: Set<String> = emptySet(),
     val favoriteChannels: Set<String> = emptySet(),
+    val hiddenGroups: Set<String> = emptySet(),
     val allTeams: List<String> = emptyList(),
     val teamLogos: Map<String, String> = emptyMap(),
     val lastRefreshedTime: String = "",
@@ -186,6 +187,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val favs = playlistRepo.getFavoriteTeams()
             val favLeagues = playlistRepo.getFavoriteLeagues()
             val favChannels = playlistRepo.getFavoriteChannels()
+            val hiddenGroups = playlistRepo.getHiddenGroups()
             indexedChannels = withContext(Dispatchers.Default) {
                 ChannelMatcher.buildIndex(channels)
             }
@@ -201,6 +203,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     favoriteTeams = favs,
                     favoriteLeagues = favLeagues,
                     favoriteChannels = favChannels,
+                    hiddenGroups = hiddenGroups,
                     selectedLeagueFilter = nextFilter
                 )
             }
@@ -256,6 +259,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val favs = playlistRepo.getFavoriteTeams()
             val favLeagues = playlistRepo.getFavoriteLeagues()
             val favChannels = playlistRepo.getFavoriteChannels()
+            val hiddenGroups = playlistRepo.getHiddenGroups()
             val savedSession = cloudSync.getSavedSession()
             currentSession = savedSession
 
@@ -271,6 +275,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     favoriteTeams = favs,
                     favoriteLeagues = favLeagues,
                     favoriteChannels = favChannels,
+                    hiddenGroups = hiddenGroups,
                     selectedLeagueFilter = if (favLeagues.isNotEmpty()) "MY_LEAGUES" else "ALL",
                     webConsoleUrl = "http://$consoleIp:8888",
                     currentVersion = appUpdater.getCurrentVersionName(),
@@ -679,6 +684,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val localTeams = playlistRepo.getFavoriteTeams()
                 val localLeagues = playlistRepo.getFavoriteLeagues()
                 val localFavChannels = playlistRepo.getFavoriteChannels()
+                val localHiddenGroups = playlistRepo.getHiddenGroups()
 
                 if (cloudProfile == null) {
                     // Brand-new cloud account: upload current local TV config
@@ -690,7 +696,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         favoriteLeagues = localLeagues,
                         favoriteTeams = localTeams,
                         favoriteChannels = localFavChannels,
-                        favoriteChannelNames = nameMap
+                        favoriteChannelNames = nameMap,
+                        hiddenGroups = localHiddenGroups
                     )
                     cloudSync.pushProfile(session, initial)
                     lastCloudUpdatedAtMs = initial.updatedAtMs
@@ -713,10 +720,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val targetLeagues = if (mergeLocal) cloudProfile.favoriteLeagues + localLeagues else cloudProfile.favoriteLeagues
                 val targetTeams = if (mergeLocal) cloudProfile.favoriteTeams + localTeams else cloudProfile.favoriteTeams
                 val targetFavChannels = if (mergeLocal) cloudProfile.favoriteChannels + localFavChannels else cloudProfile.favoriteChannels
+                val targetHiddenGroups = if (mergeLocal) cloudProfile.hiddenGroups + localHiddenGroups else cloudProfile.hiddenGroups
 
                 playlistRepo.saveFavoriteLeagues(targetLeagues)
                 playlistRepo.saveFavoriteTeams(targetTeams)
                 playlistRepo.saveFavoriteChannels(targetFavChannels)
+                playlistRepo.saveHiddenGroups(targetHiddenGroups)
                 val (syncedSources, syncedChannels) = playlistRepo.applyCloudSources(targetSources)
 
                 indexedChannels = withContext(Dispatchers.Default) {
@@ -735,7 +744,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             favoriteLeagues = targetLeagues,
                             favoriteTeams = targetTeams,
                             favoriteChannels = targetFavChannels,
-                            favoriteChannelNames = mergedNames
+                            favoriteChannelNames = mergedNames,
+                            hiddenGroups = targetHiddenGroups
                         )
                     )
                     lastCloudUpdatedAtMs = pushedAt
@@ -757,6 +767,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         favoriteLeagues = targetLeagues,
                         favoriteTeams = targetTeams,
                         favoriteChannels = targetFavChannels,
+                        hiddenGroups = targetHiddenGroups,
                         selectedLeagueFilter = nextFilter,
                         isCloudSyncing = false,
                         cloudSyncStatus = "Synced at $nowStr (${syncedSources.size} playlists, ${syncedChannels.size} ch)"
@@ -781,6 +792,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val favLeagues = playlistRepo.getFavoriteLeagues()
             val favTeams = playlistRepo.getFavoriteTeams()
             val favChannels = playlistRepo.getFavoriteChannels()
+            val hiddenGroups = playlistRepo.getHiddenGroups()
             val nameMap = buildFavChannelNames(channels, favChannels)
             val profile = CloudProfile(
                 email = session.email,
@@ -789,7 +801,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 favoriteLeagues = favLeagues,
                 favoriteTeams = favTeams,
                 favoriteChannels = favChannels,
-                favoriteChannelNames = nameMap
+                favoriteChannelNames = nameMap,
+                hiddenGroups = hiddenGroups
             )
             cloudSync.pushProfile(session, profile).onSuccess {
                 lastCloudUpdatedAtMs = maxOf(lastCloudUpdatedAtMs, profile.updatedAtMs)

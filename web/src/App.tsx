@@ -23,6 +23,7 @@ const EMPTY_PROFILE: CloudProfile = {
   favoriteTeams: [],
   favoriteChannels: [],
   favoriteChannelNames: {},
+  hiddenGroups: [],
 };
 
 function base64UrlToBytes(b64u: string): Uint8Array<ArrayBuffer> {
@@ -116,6 +117,7 @@ export default function App() {
               favoriteTeams: Array.isArray(d.favoriteTeams) ? d.favoriteTeams : [],
               favoriteChannels: Array.isArray(d.favoriteChannels) ? d.favoriteChannels : [],
               favoriteChannelNames: d.favoriteChannelNames || {},
+              hiddenGroups: Array.isArray(d.hiddenGroups) ? d.hiddenGroups : [],
             });
           } else {
             setProfile({ ...EMPTY_PROFILE, email: u.email || "" });
@@ -269,6 +271,7 @@ export default function App() {
       favoriteTeams: Array.from(new Set(next.favoriteTeams)).sort(),
       favoriteChannels: Array.from(new Set(next.favoriteChannels)),
       favoriteChannelNames: next.favoriteChannelNames || {},
+      hiddenGroups: Array.from(new Set(next.hiddenGroups || [])).sort(),
     };
     try {
       await setDoc(doc(db, "users", user.uid), clean);

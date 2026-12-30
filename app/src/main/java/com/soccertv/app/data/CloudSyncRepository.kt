@@ -45,7 +45,8 @@ data class CloudProfile(
     val favoriteLeagues: Set<String>,
     val favoriteTeams: Set<String>,
     val favoriteChannels: Set<String>,
-    val favoriteChannelNames: Map<String, String>
+    val favoriteChannelNames: Map<String, String>,
+    val hiddenGroups: Set<String> = emptySet()
 )
 
 data class TvPairingSession(
@@ -416,6 +417,7 @@ class CloudSyncRepository(private val context: Context) {
                 put("favoriteLeagues", fsStringArray(profile.favoriteLeagues.sorted().take(200)))
                 put("favoriteTeams", fsStringArray(profile.favoriteTeams.sorted().take(500)))
                 put("favoriteChannels", fsStringArray(profile.favoriteChannels.take(500)))
+                put("hiddenGroups", fsStringArray(profile.hiddenGroups.sorted().take(500)))
                 put("favoriteChannelNames", buildJsonObject {
                     put("mapValue", buildJsonObject {
                         put("fields", buildJsonObject {
@@ -445,6 +447,7 @@ class CloudSyncRepository(private val context: Context) {
         val favLeagues = fields.strList("favoriteLeagues").toSet()
         val favTeams = fields.strList("favoriteTeams").toSet()
         val favChannels = fields.strList("favoriteChannels").toSet()
+        val hiddenGroups = fields.strList("hiddenGroups").toSet()
 
         val favChannelNames = mutableMapOf<String, String>()
         val nameFields = fields["favoriteChannelNames"]?.jsonObject?.get("mapValue")?.jsonObject?.get("fields")?.jsonObject
@@ -487,7 +490,8 @@ class CloudSyncRepository(private val context: Context) {
             favoriteLeagues = favLeagues,
             favoriteTeams = favTeams,
             favoriteChannels = favChannels,
-            favoriteChannelNames = favChannelNames
+            favoriteChannelNames = favChannelNames,
+            hiddenGroups = hiddenGroups
         )
     }
 

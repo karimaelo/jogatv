@@ -412,6 +412,7 @@ fun SoccerTvApp(viewModel: MainViewModel) {
                 AppTab.CHANNELS -> AllChannelsScreen(
                     channels = state.channels,
                     favoriteChannels = state.favoriteChannels,
+                    hiddenGroups = state.hiddenGroups,
                     firstGroupFocusRequester = channelsFirstGroupFocus,
                     onToggleFavoriteChannel = { viewModel.toggleFavoriteChannel(it) },
                     onPlayChannel = { ch, list, idx -> PlayerActivity.launch(context, ch.streamUrl, ch.name, list, idx) }
@@ -2526,6 +2527,7 @@ fun FavoritesScreen(
 fun AllChannelsScreen(
     channels: List<Channel>,
     favoriteChannels: Set<String>,
+    hiddenGroups: Set<String> = emptySet(),
     firstGroupFocusRequester: FocusRequester = remember { FocusRequester() },
     onToggleFavoriteChannel: (String) -> Unit,
     onPlayChannel: (Channel, List<Channel>, Int) -> Unit
@@ -2542,15 +2544,23 @@ fun AllChannelsScreen(
         }
         map
     }
-    val groupNames = remember(groupedMap) { groupedMap.keys.toList() }
+    val allGroupNames = remember(groupedMap) { groupedMap.keys.toList() }
+    val visibleGroupNames = remember(allGroupNames, hiddenGroups) {
+        if (hiddenGroups.isEmpty()) allGroupNames else allGroupNames.filter { it !in hiddenGroups }
+    }
     val favList = remember(channels, favoriteChannels) {
         val byId = channels.associateBy { it.id }
         favoriteChannels.mapNotNull { byId[it] }
     }
 
     val favKey = "__FAVORITES__"
-    var selectedGroup by remember(groupNames) {
-        mutableStateOf(if (favList.isNotEmpty()) favKey else groupNames.firstOrNull() ?: favKey)
+    var selectedGroup by remember(visibleGroupNames) {
+        mutableStateOf(if (favList.isNotEmpty()) favKey else visibleGroupNames.firstOrNull() ?: favKey)
+    }
+    LaunchedEffect(hiddenGroups, visibleGroupNames) {
+        if (selectedGroup != favKey && selectedGroup in hiddenGroups) {
+            selectedGroup = if (favList.isNotEmpty()) favKey else visibleGroupNames.firstOrNull() ?: favKey
+        }
     }
 
     val activeChannels = remember(selectedGroup, groupedMap, favList) {
@@ -2561,6 +2571,7 @@ fun AllChannelsScreen(
         channelListState.scrollToItem(0)
     }
 
+    // Search ALWAYS includes channels from hidden groups too
     val searchResults = remember(query, channels, favoriteChannels) {
         if (query.isBlank()) {
             emptyList()
@@ -2578,16 +2589,16 @@ fun AllChannelsScreen(
             (favHits + otherHits).take(120)
         }
     }
-    val matchingGroups = remember(query, groupNames) {
+    val matchingGroups = remember(query, visibleGroupNames) {
         if (query.isBlank()) emptyList()
-        else groupNames.filter { it.contains(query.trim(), ignoreCase = true) }.take(12)
+        else visibleGroupNames.filter { it.contains(query.trim(), ignoreCase = true) }.take(12)
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
         TvTextField(
             value = query,
             onValueChange = { query = it },
-            label = "Search ${channels.size} channels or ${groupNames.size} groups",
+            label = "Search ${channels.size} channels or ${visibleGroupNames.size} groups",
             placeholder = "e.g. Sky, beIN, NBC, ESPN",
             leadingIcon = Icons.Default.Search
         )
@@ -2659,7 +2670,7 @@ fun AllChannelsScreen(
                             .padding(horizontal = 10.dp, vertical = 12.dp)
                     ) {
                         Text(
-                            text = "GROUPS  •  ${groupNames.size}",
+                            text = "GROUPS  •  ${visibleGroupNames.size}",
                             color = MutedText,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
@@ -2686,7 +2697,7 @@ fun AllChannelsScreen(
                                     }
                                 )
                             }
-                            items(groupNames, key = { "grp_$it" }) { grp ->
+                            items(visibleGroupNames, key = { "grp_$it" }) { grp ->
                                 ChannelGroupRow(
                                     label = grp,
                                     count = groupedMap[grp]?.size ?: 0,
