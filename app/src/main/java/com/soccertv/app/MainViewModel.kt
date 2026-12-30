@@ -94,6 +94,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     @Volatile
     private var lastCloudUpdatedAtMs: Long = 0L
 
+    @Volatile
+    private var lastCatalogSignature: String = ""
+
     private var pairingJob: Job? = null
 
     private val webConsole = WebConsoleServer(
@@ -459,6 +462,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 pushCurrentStateToCloud()
+                pushChannelCatalogToCloud(channels, force = true)
             }.onFailure { err ->
                 _uiState.update {
                     it.copy(
@@ -493,6 +497,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 pushCurrentStateToCloud()
+                pushChannelCatalogToCloud(channels, force = true)
             }.onFailure { err ->
                 _uiState.update {
                     it.copy(
@@ -522,6 +527,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         statusMessage = "Refreshed: $count channels"
                     )
                 }
+                pushChannelCatalogToCloud(channels, force = true)
             }.onFailure { err ->
                 _uiState.update {
                     it.copy(
@@ -549,6 +555,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             pushCurrentStateToCloud()
+            pushChannelCatalogToCloud(channels, force = true)
         }
     }
 
@@ -646,6 +653,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun syncNow() {
+        lastCatalogSignature = ""
         syncWithCloud(mergeLocal = false, silent = false)
     }
 
@@ -680,6 +688,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                     cloudSync.pushProfile(session, initial)
                     lastCloudUpdatedAtMs = initial.updatedAtMs
+                    pushChannelCatalogToCloud(localChannels, force = true)
                     val nowStr = LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a"))
                     _uiState.update {
                         it.copy(
@@ -729,6 +738,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 val nowStr = LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a"))
+                pushChannelCatalogToCloud(syncedChannels, force = mergeLocal)
                 _uiState.update { state ->
                     val nextFilter = when {
                         targetLeagues.isNotEmpty() && state.selectedLeagueFilter == "ALL" -> "MY_LEAGUES"
@@ -797,6 +807,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (!exists) out.add(ls)
         }
         return out
+    }
+
+    private fun pushChannelCatalogToCloud(channels: List<Channel>, force: Boolean = false) {
+        val session = currentSession ?: return
+        val sig = "${session.uid}:${channels.size}:${channels.firstOrNull()?.id}:${channels.lastOrNull()?.id}"
+        if (!force && sig == lastCatalogSignature) return
+        lastCatalogSignature = sig
+        viewModelScope.launch {
+            cloudSync.pushChannelCatalog(session, channels)
+        }
     }
 
     private fun buildFavChannelNames(channels: List<Channel>, favIds: Set<String>): Map<String, String> {

@@ -8,11 +8,11 @@ import {
   signOut,
   type User,
 } from "firebase/auth";
-import { doc, onSnapshot, setDoc } from "firebase/firestore";
+import { doc, getDoc, onSnapshot, setDoc } from "firebase/firestore";
 import { Tv } from "lucide-react";
 import { auth, db, googleProvider } from "@/lib/firebase";
 import { SmokeLogin, type SmokeLoginMode, type SmokeLoginProvider } from "@/components/ui/smoke-login";
-import { Dashboard, type CloudProfile } from "@/components/Dashboard";
+import { Dashboard, type ChannelCatalog, type CloudProfile } from "@/components/Dashboard";
 import { JogaLogo } from "@/components/JogaLogo";
 
 const EMPTY_PROFILE: CloudProfile = {
@@ -65,6 +65,8 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [mode, setMode] = useState<SmokeLoginMode>("signin");
   const [profile, setProfile] = useState<CloudProfile>(EMPTY_PROFILE);
+  const [catalog, setCatalog] = useState<ChannelCatalog>({ groups: [], channels: [], updatedAtMs: 0 });
+  const [loadingCatalog, setLoadingCatalog] = useState(false);
   const [status, setStatus] = useState<{ msg: string; kind: "ok" | "err" | "info" } | null>(null);
   const [pairingCompleted, setPairingCompleted] = useState(false);
   const [linkingTv, setLinkingTv] = useState(false);
@@ -83,6 +85,7 @@ export default function App() {
 
   useEffect(() => {
     let profileUnsub: (() => void) | null = null;
+    let catalogUnsub: (() => void) | null = null;
     const unsub = onAuthStateChanged(auth, (u) => {
       setUser(u);
       setAuthReady(true);
@@ -90,8 +93,13 @@ export default function App() {
         profileUnsub();
         profileUnsub = null;
       }
+      if (catalogUnsub) {
+        catalogUnsub();
+        catalogUnsub = null;
+      }
       if (!u) {
         setProfile(EMPTY_PROFILE);
+        setCatalog({ groups: [], channels: [], updatedAtMs: 0 });
         return;
       }
       const userRef = doc(db, "users", u.uid);
@@ -117,9 +125,60 @@ export default function App() {
           setStatus({ msg: "Unable to read cloud profile: " + err.message, kind: "err" });
         },
       );
+
+      // Listen for synced TV channel & group catalog
+      const metaRef = doc(db, "users", u.uid, "catalog", "meta");
+      catalogUnsub = onSnapshot(
+        metaRef,
+        async (metaSnap) => {
+          if (!metaSnap.exists()) {
+            setCatalog({ groups: [], channels: [], updatedAtMs: 0 });
+            return;
+          }
+          const md = metaSnap.data();
+          const chunkCount = Number(md.chunkCount || 0);
+          const updatedAtMs = Number(md.updatedAtMs || 0);
+          let groups: string[] = [];
+          try {
+            groups = JSON.parse(String(md.groupsJson || "[]"));
+          } catch {
+            groups = [];
+          }
+          if (chunkCount <= 0) {
+            setCatalog({ groups, channels: [], updatedAtMs });
+            return;
+          }
+          setLoadingCatalog(true);
+          try {
+            const chunkSnaps = await Promise.all(
+              Array.from({ length: chunkCount }, (_, i) => getDoc(doc(db, "users", u.uid, "catalog", `chunk_${i}`))),
+            );
+            const allChannels: { id: string; name: string; groupIdx: number }[] = [];
+            for (const snap of chunkSnaps) {
+              if (!snap.exists()) continue;
+              const raw = String(snap.data().itemsJson || "[]");
+              const parsed = JSON.parse(raw) as [string, string, number][];
+              for (const row of parsed) {
+                if (Array.isArray(row) && row.length >= 3) {
+                  allChannels.push({ id: String(row[0]), name: String(row[1]), groupIdx: Number(row[2]) });
+                }
+              }
+            }
+            setCatalog({ groups, channels: allChannels, updatedAtMs });
+          } catch {
+            // Keep prior catalog if transient read fails
+          } finally {
+            setLoadingCatalog(false);
+          }
+        },
+        () => {
+          // Ignore if catalog doesn't exist yet
+        },
+      );
     });
     return () => {
       if (profileUnsub) profileUnsub();
+      if (catalogUnsub) catalogUnsub();
       unsub();
     };
   }, []);
@@ -289,6 +348,8 @@ export default function App() {
     <Dashboard
       email={user.email || ""}
       profile={profile}
+      catalog={catalog}
+      loadingCatalog={loadingCatalog}
       status={status}
       hasPairingIntent={hasPairingIntent}
       pairingCompleted={pairingCompleted}

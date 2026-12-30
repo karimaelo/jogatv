@@ -19,6 +19,20 @@ rules_version = '2';
 //   - favoriteChannels: list (required, size <= 500) - favorite channel IDs
 //   - favoriteChannelNames: map (optional, size <= 500) - channelId -> display name
 //
+// Subcollection: users/{userId}/catalog
+// Document ID: 'meta' or 'chunk_0' .. 'chunk_24'
+// Access: get, list, create, update, delete by authenticated owner only (isOwner(userId)).
+//         Any other docId is rejected on create and update.
+// Fields (docId == 'meta'):
+//   - updatedAtMs: int (required, >= 0) - catalog upload timestamp in epoch ms
+//   - totalChannels: int (required, 0..200000) - total number of synced channels
+//   - chunkCount: int (required, 0..25) - number of chunk documents written
+//   - groupsJson: string (required, size <= 200000) - JSON-encoded channel group list
+// Fields (docId matches '^chunk_([0-9]|1[0-9]|2[0-4])$'):
+//   - index: int (required, 0..24) - zero-based chunk index
+//   - updatedAtMs: int (required, >= 0) - chunk upload timestamp in epoch ms
+//   - itemsJson: string (required, size <= 650000) - JSON-encoded channel tuples
+//
 // Collection: tv_pairings
 // Document ID: {pairingCode} (high-entropy lowercase alphanumeric token, 24-64 chars)
 // Access:
@@ -93,6 +107,12 @@ service cloud.firestore {
              pairingCode.matches('^[a-z0-9]{24,64}$');
     }
 
+    // Validate catalog chunk document ID ('chunk_0' through 'chunk_24')
+    function isValidCatalogChunkId(docId) {
+      return docId is string &&
+             docId.matches('^chunk_([0-9]|1[0-9]|2[0-4])$');
+    }
+
     // ===============================================================
     // Domain Validators
     // ===============================================================
@@ -129,6 +149,59 @@ service cloud.firestore {
               (data.favoriteChannelNames is map && data.favoriteChannelNames.size() <= 500));
     }
 
+    // Validate /users/{userId}/catalog/meta document on both create and update
+    function isValidCatalogMeta(data) {
+      return hasOnlyAllowedFields([
+               'updatedAtMs',
+               'totalChannels',
+               'chunkCount',
+               'groupsJson'
+             ]) &&
+             hasRequiredFields([
+               'updatedAtMs',
+               'totalChannels',
+               'chunkCount',
+               'groupsJson'
+             ]) &&
+             data.updatedAtMs is int &&
+             data.updatedAtMs >= 0 &&
+             data.totalChannels is int &&
+             data.totalChannels >= 0 &&
+             data.totalChannels <= 200000 &&
+             data.chunkCount is int &&
+             data.chunkCount >= 0 &&
+             data.chunkCount <= 25 &&
+             data.groupsJson is string &&
+             data.groupsJson.size() <= 200000;
+    }
+
+    // Validate /users/{userId}/catalog/chunk_{0..24} document on both create and update
+    function isValidCatalogChunk(data) {
+      return hasOnlyAllowedFields([
+               'index',
+               'updatedAtMs',
+               'itemsJson'
+             ]) &&
+             hasRequiredFields([
+               'index',
+               'updatedAtMs',
+               'itemsJson'
+             ]) &&
+             data.index is int &&
+             data.index >= 0 &&
+             data.index <= 24 &&
+             data.updatedAtMs is int &&
+             data.updatedAtMs >= 0 &&
+             data.itemsJson is string &&
+             data.itemsJson.size() <= 650000;
+    }
+
+    // Validate /users/{userId}/catalog/{docId} document ID and matching schema
+    function isValidCatalogDocument(docId, data) {
+      return (docId == 'meta' && isValidCatalogMeta(data)) ||
+             (isValidCatalogChunkId(docId) && isValidCatalogChunk(data));
+    }
+
     // Validate /tv_pairings/{pairingCode} document on create
     function isValidTvPairing(data) {
       return hasOnlyAllowedFields(['uid', 'ciphertext', 'iv', 'expiresAtMs']) &&
@@ -159,6 +232,14 @@ service cloud.firestore {
       allow create: if isOwner(userId) && isValidUserProfile(request.resource.data);
       allow update: if isOwner(userId) && isValidUserProfile(request.resource.data);
       allow delete: if isOwner(userId);
+
+      // Private per-user synced TV channel & group catalog ('meta' and 'chunk_0'..'chunk_24')
+      match /catalog/{docId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidCatalogDocument(docId, request.resource.data);
+        allow update: if isOwner(userId) && isValidCatalogDocument(docId, request.resource.data);
+        allow delete: if isOwner(userId);
+      }
     }
 
     // Ephemeral E2E-encrypted QR handoff documents (phone -> TV)

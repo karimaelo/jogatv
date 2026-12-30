@@ -1,7 +1,19 @@
-import { useState, type FormEvent } from "react";
-import { CheckCircle2, LogOut, Plus, Radio, Shield, Star, Trash2, Trophy, Tv } from "lucide-react";
+import { useMemo, useState, type FormEvent } from "react";
+import { CheckCircle2, FolderOpen, LoaderCircle, LogOut, Plus, Radio, Search, Shield, Star, Trash2, Trophy, Tv } from "lucide-react";
 import { JogaLogo } from "./JogaLogo";
 import { cn } from "@/lib/utils";
+
+export type CatalogChannel = {
+  id: string;
+  name: string;
+  groupIdx: number;
+};
+
+export type ChannelCatalog = {
+  groups: string[];
+  channels: CatalogChannel[];
+  updatedAtMs: number;
+};
 
 export type PlaylistSource = {
   id: string;
@@ -63,6 +75,8 @@ const POPULAR_TEAMS = [
 type DashboardProps = {
   email: string;
   profile: CloudProfile;
+  catalog: ChannelCatalog;
+  loadingCatalog: boolean;
   status: { msg: string; kind: "ok" | "err" | "info" } | null;
   hasPairingIntent: boolean;
   pairingCompleted: boolean;
@@ -78,6 +92,8 @@ const inputCls =
 export function Dashboard({
   email,
   profile,
+  catalog,
+  loadingCatalog,
   status,
   hasPairingIntent,
   pairingCompleted,
@@ -94,6 +110,63 @@ export function Dashboard({
   const [m3uName, setM3uName] = useState("");
   const [m3uUrl, setM3uUrl] = useState("");
   const [teamQuery, setTeamQuery] = useState("");
+
+  const [chQuery, setChQuery] = useState("");
+  const [selectedGroupIdx, setSelectedGroupIdx] = useState<number>(0);
+  const [groupFilter, setGroupFilter] = useState("");
+  const [visibleLimit, setVisibleLimit] = useState(80);
+
+  const favChannelSet = useMemo(() => new Set(profile.favoriteChannels), [profile.favoriteChannels]);
+
+  const groupCounts = useMemo(() => {
+    const counts = new Array<number>(catalog.groups.length).fill(0);
+    for (const ch of catalog.channels) {
+      if (ch.groupIdx >= 0 && ch.groupIdx < counts.length) counts[ch.groupIdx]++;
+    }
+    return counts;
+  }, [catalog]);
+
+  const filteredGroups = useMemo(() => {
+    const q = groupFilter.trim().toLowerCase();
+    return catalog.groups
+      .map((name, idx) => ({ name, idx, count: groupCounts[idx] || 0 }))
+      .filter((g) => !q || g.name.toLowerCase().includes(q));
+  }, [catalog.groups, groupCounts, groupFilter]);
+
+  const displayedChannels = useMemo(() => {
+    const q = chQuery.trim().toLowerCase();
+    if (q) {
+      const favHits: CatalogChannel[] = [];
+      const otherHits: CatalogChannel[] = [];
+      for (const ch of catalog.channels) {
+        const gName = catalog.groups[ch.groupIdx] || "";
+        if (ch.name.toLowerCase().includes(q) || gName.toLowerCase().includes(q)) {
+          if (favChannelSet.has(ch.id)) favHits.push(ch);
+          else otherHits.push(ch);
+          if (favHits.length + otherHits.length >= 250) break;
+        }
+      }
+      return [...favHits, ...otherHits];
+    }
+    return catalog.channels.filter((ch) => ch.groupIdx === selectedGroupIdx);
+  }, [catalog, chQuery, selectedGroupIdx, favChannelSet]);
+
+  const toggleChannelFavorite = (chId: string, chName: string) => {
+    const nextNames = { ...(profile.favoriteChannelNames || {}) };
+    let nextIds: string[];
+    if (favChannelSet.has(chId)) {
+      nextIds = profile.favoriteChannels.filter((id) => id !== chId);
+      delete nextNames[chId];
+    } else {
+      nextIds = [...profile.favoriteChannels, chId];
+      nextNames[chId] = chName;
+    }
+    onSaveProfile({
+      ...profile,
+      favoriteChannels: nextIds,
+      favoriteChannelNames: nextNames,
+    });
+  };
 
   const handleAddXtream = async (e: FormEvent) => {
     e.preventDefault();
@@ -429,17 +502,22 @@ export function Dashboard({
           </div>
         </section>
 
-        {/* Favorite Channels */}
+        {/* Favorite Channels + Full Synced Channel & Group Browser */}
         <section className="mt-5 rounded-[20px] border border-[#262925] bg-[#121412] p-5">
-          <h2 className="flex items-center gap-2 text-base font-bold">
-            <Star className="size-4 text-amber-400" /> Favorite Channels ({profile.favoriteChannels.length})
-          </h2>
-          <p className="mt-1 text-xs text-[#8d908a]">
-            Star channels on any TV (Channels tab or Match Detail) and they sync across all your TVs automatically.
-          </p>
-          <div className="mt-3.5 flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-base font-bold">
+              <Star className="size-4 text-amber-400" /> Favorite Channels ({profile.favoriteChannels.length})
+            </h2>
+            {catalog.channels.length > 0 && (
+              <span className="text-xs text-[#8d908a]">
+                {catalog.channels.length.toLocaleString()} channels in {catalog.groups.length} groups synced from TV
+              </span>
+            )}
+          </div>
+
+          <div className="mt-3 flex flex-wrap gap-2">
             {profile.favoriteChannels.length === 0 ? (
-              <span className="text-xs text-[#8d908a]">No favorite channels synced yet.</span>
+              <span className="text-xs text-[#8d908a]">No favorite channels yet — star any channel below.</span>
             ) : (
               profile.favoriteChannels.map((chId) => {
                 const label = profile.favoriteChannelNames?.[chId] || chId;
@@ -447,21 +525,150 @@ export function Dashboard({
                   <button
                     key={chId}
                     type="button"
-                    onClick={() => {
-                      const nextNames = { ...(profile.favoriteChannelNames || {}) };
-                      delete nextNames[chId];
-                      onSaveProfile({
-                        ...profile,
-                        favoriteChannels: profile.favoriteChannels.filter((id) => id !== chId),
-                        favoriteChannelNames: nextNames,
-                      });
-                    }}
-                    className="rounded-full border border-amber-400/50 bg-amber-400/10 px-3.5 py-1.5 text-xs font-semibold text-amber-200"
+                    onClick={() => toggleChannelFavorite(chId, label)}
+                    className="rounded-full border border-amber-400/50 bg-amber-400/10 px-3.5 py-1.5 text-xs font-semibold text-amber-200 transition-colors hover:bg-amber-400/20"
                   >
                     ★ {label} ✕
                   </button>
                 );
               })
+            )}
+          </div>
+
+          {/* Interactive Channel & Group Browser */}
+          <div className="mt-5 border-t border-[#262925] pt-5">
+            {loadingCatalog ? (
+              <div className="flex items-center gap-2.5 text-sm text-[#8d908a]">
+                <LoaderCircle className="size-4 animate-spin text-[#9dff3a]" />
+                Loading synced channel groups...
+              </div>
+            ) : catalog.channels.length === 0 ? (
+              <p className="text-xs text-[#8d908a]">
+                Once your TV (v1.0.10+) signs in or clicks <strong className="text-[#ecede8]">Sync Now</strong> in Settings,
+                all of your Xtream/M3U channel groups will appear right here so you can browse and star channels from anywhere!
+              </p>
+            ) : (
+              <>
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-[#8d908a]" />
+                  <input
+                    type="text"
+                    value={chQuery}
+                    onChange={(e) => {
+                      setChQuery(e.target.value);
+                      setVisibleLimit(80);
+                    }}
+                    placeholder={`Search all ${catalog.channels.length.toLocaleString()} channels or groups (e.g. beIN, Sky, TNT, USA)...`}
+                    className={cn(inputCls, "mt-0 pl-10")}
+                  />
+                </div>
+
+                <div className="mt-4 grid gap-4 md:grid-cols-[260px_1fr]">
+                  {/* Left: Channel Groups */}
+                  <div className="rounded-[14px] border border-[#262925] bg-[#0c0d0c] p-3">
+                    <div className="mb-2 flex items-center justify-between">
+                      <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#8d908a]">
+                        <FolderOpen className="size-3.5 text-[#9dff3a]" /> Groups ({catalog.groups.length})
+                      </span>
+                    </div>
+                    <input
+                      type="text"
+                      value={groupFilter}
+                      onChange={(e) => setGroupFilter(e.target.value)}
+                      placeholder="Filter groups..."
+                      className="mb-2.5 h-9 w-full rounded-lg border border-[#262925] bg-[#161816] px-3 text-xs text-[#ecede8] outline-none focus:border-[#9dff3a]"
+                    />
+                    <div className="max-h-[380px] space-y-1 overflow-y-auto pr-1">
+                      {filteredGroups.map((g) => {
+                        const active = !chQuery.trim() && g.idx === selectedGroupIdx;
+                        return (
+                          <button
+                            key={g.idx}
+                            type="button"
+                            onClick={() => {
+                              setSelectedGroupIdx(g.idx);
+                              setChQuery("");
+                              setVisibleLimit(80);
+                            }}
+                            className={cn(
+                              "flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition-colors",
+                              active
+                                ? "bg-[#9dff3a]/15 font-bold text-[#d9ffad]"
+                                : "text-[#ecede8] hover:bg-[#1a1c1a]",
+                            )}
+                          >
+                            <span className="truncate">{g.name}</span>
+                            <span className={cn("shrink-0 text-[11px]", active ? "text-[#9dff3a]" : "text-[#8d908a]")}>
+                              {g.count}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Right: Channels in Selected Group or Search Results */}
+                  <div className="rounded-[14px] border border-[#262925] bg-[#0c0d0c] p-3">
+                    <div className="mb-2.5 flex items-center justify-between gap-2">
+                      <span className="truncate text-xs font-bold text-[#9dff3a]">
+                        {chQuery.trim()
+                          ? `Search Results (${displayedChannels.length})`
+                          : `${catalog.groups[selectedGroupIdx] || "Channels"} (${displayedChannels.length})`}
+                      </span>
+                    </div>
+                    <div className="max-h-[420px] space-y-1.5 overflow-y-auto pr-1">
+                      {displayedChannels.slice(0, visibleLimit).map((ch) => {
+                        const isFav = favChannelSet.has(ch.id);
+                        const grpName = catalog.groups[ch.groupIdx] || "";
+                        return (
+                          <div
+                            key={ch.id}
+                            className={cn(
+                              "flex items-center justify-between gap-3 rounded-lg border px-3 py-2",
+                              isFav
+                                ? "border-amber-400/40 bg-amber-400/8"
+                                : "border-[#262925] bg-[#121412]",
+                            )}
+                          >
+                            <div className="min-w-0">
+                              <div className="truncate text-sm font-medium text-[#ecede8]">{ch.name}</div>
+                              {chQuery.trim() && grpName && (
+                                <div className="truncate text-[11px] text-[#8d908a]">{grpName}</div>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => toggleChannelFavorite(ch.id, ch.name)}
+                              aria-label={isFav ? `Unfavorite ${ch.name}` : `Favorite ${ch.name}`}
+                              className={cn(
+                                "inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors",
+                                isFav
+                                  ? "border-amber-400/60 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25"
+                                  : "border-[#262925] bg-[#161816] text-[#8d908a] hover:border-[#9dff3a]/50 hover:text-[#ecede8]",
+                              )}
+                            >
+                              <Star className={cn("size-3.5", isFav && "fill-amber-400 text-amber-400")} />
+                              {isFav ? "Starred" : "Favorite"}
+                            </button>
+                          </div>
+                        );
+                      })}
+                      {displayedChannels.length > visibleLimit && (
+                        <button
+                          type="button"
+                          onClick={() => setVisibleLimit((n) => n + 100)}
+                          className="mt-2 w-full rounded-lg border border-[#262925] bg-[#161816] py-2 text-xs font-semibold text-[#ecede8] hover:border-[#9dff3a]"
+                        >
+                          Show more ({displayedChannels.length - visibleLimit} remaining)
+                        </button>
+                      )}
+                      {displayedChannels.length === 0 && (
+                        <p className="py-6 text-center text-xs text-[#8d908a]">No channels found.</p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </>
             )}
           </div>
         </section>

@@ -246,6 +246,116 @@ class CloudSyncRepository(private val context: Context) {
         }
     }
 
+    suspend fun pushChannelCatalog(
+        session: CloudSession,
+        channels: List<Channel>
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val idToken = getValidIdToken(session).getOrThrow()
+            val now = System.currentTimeMillis()
+
+            // Deduplicate groups in provider order
+            val groupList = ArrayList<String>()
+            val groupIdxMap = HashMap<String, Int>()
+            for (ch in channels) {
+                val grp = ch.groupTitle.trim().ifBlank { "Other Channels" }
+                if (grp !in groupIdxMap) {
+                    groupIdxMap[grp] = groupList.size
+                    groupList.add(grp)
+                }
+            }
+
+            // Build compact JSON chunks (max 4,000 channels per chunk, max 25 chunks = 100,000 channels)
+            val chunkSize = 4000
+            val capped = if (channels.size > chunkSize * 25) channels.take(chunkSize * 25) else channels
+            val chunkCount = if (capped.isEmpty()) 0 else ((capped.size + chunkSize - 1) / chunkSize)
+
+            for (c in 0 until chunkCount) {
+                val start = c * chunkSize
+                val end = minOf(start + chunkSize, capped.size)
+                val sb = StringBuilder((end - start) * 36)
+                sb.append('[')
+                for (i in start until end) {
+                    if (i > start) sb.append(',')
+                    val ch = capped[i]
+                    val grp = ch.groupTitle.trim().ifBlank { "Other Channels" }
+                    val gIdx = groupIdxMap[grp] ?: 0
+                    sb.append("[\"")
+                    appendJsonEscaped(sb, ch.id)
+                    sb.append("\",\"")
+                    appendJsonEscaped(sb, ch.name.take(120))
+                    sb.append("\",")
+                    sb.append(gIdx)
+                    sb.append(']')
+                }
+                sb.append(']')
+
+                val chunkDoc = buildJsonObject {
+                    put("fields", buildJsonObject {
+                        put("index", fsInt(c.toLong()))
+                        put("updatedAtMs", fsInt(now))
+                        put("itemsJson", fsString(sb.toString()))
+                    })
+                }.toString()
+
+                val chunkUrl = "https://firestore.googleapis.com/v1/projects/$PROJECT_ID/databases/(default)/documents/users/${session.uid}/catalog/chunk_$c"
+                val req = Request.Builder()
+                    .url(chunkUrl)
+                    .header("Authorization", "Bearer $idToken")
+                    .patch(chunkDoc.toRequestBody(jsonMedia))
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        error("Catalog chunk_$c failed (HTTP ${resp.code})")
+                    }
+                }
+            }
+
+            // Upload groups metadata doc last so web portal loads chunks atomically once ready
+            val groupsSb = StringBuilder(groupList.size * 24)
+            groupsSb.append('[')
+            groupList.forEachIndexed { idx, g ->
+                if (idx > 0) groupsSb.append(',')
+                groupsSb.append('"')
+                appendJsonEscaped(groupsSb, g.take(100))
+                groupsSb.append('"')
+            }
+            groupsSb.append(']')
+
+            val metaDoc = buildJsonObject {
+                put("fields", buildJsonObject {
+                    put("updatedAtMs", fsInt(now))
+                    put("totalChannels", fsInt(capped.size.toLong()))
+                    put("chunkCount", fsInt(chunkCount.toLong()))
+                    put("groupsJson", fsString(groupsSb.toString()))
+                })
+            }.toString()
+
+            val metaUrl = "https://firestore.googleapis.com/v1/projects/$PROJECT_ID/databases/(default)/documents/users/${session.uid}/catalog/meta"
+            val metaReq = Request.Builder()
+                .url(metaUrl)
+                .header("Authorization", "Bearer $idToken")
+                .patch(metaDoc.toRequestBody(jsonMedia))
+                .build()
+            client.newCall(metaReq).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    error("Catalog meta failed (HTTP ${resp.code})")
+                }
+            }
+        }
+    }
+
+    private fun appendJsonEscaped(sb: StringBuilder, raw: String) {
+        for (ch in raw) {
+            when (ch) {
+                '\\' -> sb.append("\\\\")
+                '"' -> sb.append("\\\"")
+                '\n', '\r', '\t' -> sb.append(' ')
+                else -> if (ch.code >= 0x20) sb.append(ch)
+            }
+        }
+    }
+
     private fun getValidIdToken(session: CloudSession): Result<String> {
         val now = System.currentTimeMillis()
         val cached = cachedIdToken
