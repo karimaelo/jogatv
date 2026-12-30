@@ -58,6 +58,7 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -195,6 +196,12 @@ fun SoccerTvApp(viewModel: MainViewModel) {
     }
 
     state.availableUpdate?.let { update ->
+        val updateBtnFocus = remember { FocusRequester() }
+        var updateBtnFocused by remember { mutableStateOf(false) }
+        LaunchedEffect(update.versionTag) {
+            delay(80)
+            runCatching { updateBtnFocus.requestFocus() }
+        }
         AlertDialog(
             onDismissRequest = { if (!state.isDownloadingUpdate) viewModel.dismissUpdatePrompt() },
             containerColor = CardDark,
@@ -235,8 +242,12 @@ fun SoccerTvApp(viewModel: MainViewModel) {
             },
             confirmButton = {
                 Button(
+                    modifier = Modifier
+                        .focusRequester(updateBtnFocus)
+                        .onFocusChanged { updateBtnFocused = it.isFocused },
                     onClick = { viewModel.startUpdateDownload() },
                     enabled = !state.isDownloadingUpdate,
+                    border = if (updateBtnFocused) BorderStroke(2.dp, Color.White) else null,
                     colors = ButtonDefaults.buttonColors(containerColor = AccentGreen, contentColor = Color.Black)
                 ) {
                     Text(if (state.isDownloadingUpdate) "Downloading..." else "Update Now", fontWeight = FontWeight.Bold)
@@ -247,6 +258,53 @@ fun SoccerTvApp(viewModel: MainViewModel) {
                     TextButton(onClick = { viewModel.dismissUpdatePrompt() }) {
                         Text("Later", color = MutedText)
                     }
+                }
+            }
+        )
+    }
+
+    var showExitConfirm by remember { mutableStateOf(false) }
+    val exitAppNow: () -> Unit = {
+        PlayerActivity.stopIfRunning()
+        viewModel.shutdownForExit()
+        (context as? android.app.Activity)?.finishAffinity()
+        kotlin.system.exitProcess(0)
+    }
+    if (showExitConfirm) {
+        val exitFocus = remember { FocusRequester() }
+        var exitBtnFocused by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            delay(60)
+            runCatching { exitFocus.requestFocus() }
+        }
+        AlertDialog(
+            onDismissRequest = { showExitConfirm = false },
+            containerColor = CardDark,
+            title = {
+                Text("Exit JogaTV?", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            },
+            text = {
+                Text(
+                    "This will stop any active playback and close JogaTV completely.",
+                    color = MutedText,
+                    fontSize = 14.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    modifier = Modifier
+                        .focusRequester(exitFocus)
+                        .onFocusChanged { exitBtnFocused = it.isFocused },
+                    onClick = { exitAppNow() },
+                    border = if (exitBtnFocused) BorderStroke(2.dp, Color.White) else null,
+                    colors = ButtonDefaults.buttonColors(containerColor = LiveRed, contentColor = Color.White)
+                ) {
+                    Text("Exit App", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExitConfirm = false }) {
+                    Text("Stay", color = MutedText)
                 }
             }
         )
@@ -274,6 +332,14 @@ fun SoccerTvApp(viewModel: MainViewModel) {
 
     var navExpanded by remember { mutableStateOf(false) }
     val railWidth by animateDpAsState(targetValue = if (navExpanded) 230.dp else 76.dp, label = "railWidth")
+
+    BackHandler {
+        if (state.selectedTab != AppTab.MATCHES) {
+            viewModel.selectTab(AppTab.MATCHES)
+        } else {
+            showExitConfirm = true
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         // Main Content Area (fixed 76dp left inset so expanding the drawer never squishes content)
@@ -428,19 +494,28 @@ fun SoccerTvApp(viewModel: MainViewModel) {
                 )
             }
 
-            if (navExpanded) {
-                Column(modifier = Modifier.padding(horizontal = 12.dp)) {
-                    Text(
-                        text = "v${state.currentVersion}",
-                        color = MutedText,
-                        fontSize = 12.sp
-                    )
-                    if (state.channels.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SideNavItem(
+                    label = "Exit JogaTV",
+                    icon = Icons.Default.PowerSettingsNew,
+                    selected = false,
+                    expanded = navExpanded,
+                    onClick = { showExitConfirm = true }
+                )
+                if (navExpanded) {
+                    Column(modifier = Modifier.padding(horizontal = 12.dp)) {
                         Text(
-                            text = "${state.channels.size} channels",
-                            color = AccentGreen,
+                            text = "v${state.currentVersion}",
+                            color = MutedText,
                             fontSize = 12.sp
                         )
+                        if (state.channels.isNotEmpty()) {
+                            Text(
+                                text = "${state.channels.size} channels",
+                                color = AccentGreen,
+                                fontSize = 12.sp
+                            )
+                        }
                     }
                 }
             }
@@ -2614,30 +2689,41 @@ fun SourcesScreen(
                 }
 
                 if (webConsoleUrl.isNotBlank()) {
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(FocusCyan.copy(alpha = 0.10f), RoundedCornerShape(10.dp))
-                            .padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        QrCodeImage(url = webConsoleUrl, sizeDp = 76)
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Local Wi-Fi Web Console",
-                                color = Color.White,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = webConsoleUrl,
-                                color = FocusCyan,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                    var showLocalConsole by remember(cloudEmail) { mutableStateOf(cloudEmail == null) }
+                    if (cloudEmail != null) {
+                        Spacer(Modifier.height(6.dp))
+                        FilterChipButton(
+                            label = if (showLocalConsole) "Hide Local Wi-Fi Console" else "Show Local Wi-Fi Console",
+                            selected = showLocalConsole,
+                            onClick = { showLocalConsole = !showLocalConsole }
+                        )
+                    }
+                    if (showLocalConsole) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(FocusCyan.copy(alpha = 0.10f), RoundedCornerShape(10.dp))
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            QrCodeImage(url = webConsoleUrl, sizeDp = 76)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Local Wi-Fi Web Console",
+                                    color = Color.White,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = webConsoleUrl,
+                                    color = FocusCyan,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
                 }

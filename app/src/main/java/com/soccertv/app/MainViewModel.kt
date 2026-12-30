@@ -91,6 +91,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     @Volatile
     private var currentSession: CloudSession? = null
 
+    @Volatile
+    private var lastCloudUpdatedAtMs: Long = 0L
+
     private var pairingJob: Job? = null
 
     private val webConsole = WebConsoleServer(
@@ -201,6 +204,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun shutdownForExit() {
+        pairingJob?.cancel()
+        webConsole.stop()
+    }
+
     override fun onCleared() {
         super.onCleared()
         pairingJob?.cancel()
@@ -221,6 +229,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         _uiState.update {
                             it.copy(matches = refreshed, lastRefreshedTime = nowStr)
                         }
+                    }
+                }
+                // Scheduled background cloud sync: automatically pull edits made on jogatv-sync.web.app or other TVs
+                val session = currentSession
+                if (session != null && !_uiState.value.isInitializing && !_uiState.value.isCloudSyncing) {
+                    val remote = cloudSync.fetchProfile(session).getOrNull()
+                    if (remote != null && remote.updatedAtMs > lastCloudUpdatedAtMs) {
+                        syncWithCloud(mergeLocal = false, silent = true)
                     }
                 }
             }
@@ -663,6 +679,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         favoriteChannelNames = nameMap
                     )
                     cloudSync.pushProfile(session, initial)
+                    lastCloudUpdatedAtMs = initial.updatedAtMs
                     val nowStr = LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a"))
                     _uiState.update {
                         it.copy(
@@ -693,11 +710,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
                 if (mergeLocal) {
                     val mergedNames = cloudProfile.favoriteChannelNames + buildFavChannelNames(syncedChannels, targetFavChannels)
+                    val pushedAt = System.currentTimeMillis()
                     cloudSync.pushProfile(
                         session,
                         CloudProfile(
                             email = session.email,
-                            updatedAtMs = System.currentTimeMillis(),
+                            updatedAtMs = pushedAt,
                             sources = syncedSources,
                             favoriteLeagues = targetLeagues,
                             favoriteTeams = targetTeams,
@@ -705,6 +723,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             favoriteChannelNames = mergedNames
                         )
                     )
+                    lastCloudUpdatedAtMs = pushedAt
+                } else {
+                    lastCloudUpdatedAtMs = maxOf(lastCloudUpdatedAtMs, cloudProfile.updatedAtMs)
                 }
 
                 val nowStr = LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a"))
@@ -755,6 +776,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 favoriteChannelNames = nameMap
             )
             cloudSync.pushProfile(session, profile).onSuccess {
+                lastCloudUpdatedAtMs = maxOf(lastCloudUpdatedAtMs, profile.updatedAtMs)
                 val nowStr = LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a"))
                 _uiState.update { it.copy(cloudSyncStatus = "Saved to cloud at $nowStr") }
             }

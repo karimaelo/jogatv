@@ -71,6 +71,19 @@ class PlayerActivity : ComponentActivity() {
         private const val EXTRA_NAMES = "extra_names"
         private const val EXTRA_INDEX = "extra_index"
 
+        @Volatile
+        private var activeInstance: PlayerActivity? = null
+
+        fun stopIfRunning() {
+            activeInstance?.let { inst ->
+                inst.runOnUiThread {
+                    inst.releasePlayer()
+                    inst.finish()
+                }
+            }
+            activeInstance = null
+        }
+
         fun launch(
             context: Context,
             streamUrl: String,
@@ -95,6 +108,7 @@ class PlayerActivity : ComponentActivity() {
     @OptIn(UnstableApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        activeInstance = this
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         currentUrl = intent.getStringExtra(EXTRA_URL) ?: ""
@@ -448,14 +462,48 @@ class PlayerActivity : ComponentActivity() {
                 showControlsTemporarily()
                 return true
             }
+            KeyEvent.KEYCODE_BACK -> {
+                releasePlayer()
+                finish()
+                return true
+            }
         }
         return super.onKeyDown(keyCode, event)
     }
 
+    private fun releasePlayer() {
+        uiHandler.removeCallbacksAndMessages(null)
+        player?.let { exo ->
+            runCatching {
+                exo.playWhenReady = false
+                exo.stop()
+                exo.clearMediaItems()
+                exo.release()
+            }
+        }
+        player = null
+    }
+
+    override fun onPause() {
+        super.onPause()
+        uiHandler.removeCallbacks(reconnectRunnable)
+        player?.pause()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Never leave background audio/video playing when leaving the player or pressing Home
+        releasePlayer()
+        if (!isFinishing) {
+            finish()
+        }
+    }
+
     override fun onDestroy() {
         super.onDestroy()
-        uiHandler.removeCallbacksAndMessages(null)
-        player?.release()
-        player = null
+        releasePlayer()
+        if (activeInstance === this) {
+            activeInstance = null
+        }
     }
 }
