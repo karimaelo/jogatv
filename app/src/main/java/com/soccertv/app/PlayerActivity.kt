@@ -109,7 +109,7 @@ class PlayerActivity : ComponentActivity() {
     // Translucent right-side Live Tables overlay (League Picker -> Live Standings)
     private val scheduleRepo = SoccerScheduleRepository()
     private var favoriteLeagueCodes: Set<String> = emptySet()
-    private var favoriteTeamNamesLower: Set<String> = emptySet()
+    private var favoriteTeamKeys: Set<String> = emptySet()
     private var orderedTableLeagues: List<SoccerScheduleRepository.LeagueSpec> = emptyList()
     private var currentTableRows: List<StandingRow> = emptyList()
     private var currentTableHasLive: Boolean = false
@@ -988,7 +988,7 @@ class PlayerActivity : ComponentActivity() {
                 }
 
                 val item = currentTableRows[position]
-                val isFavTeam = item.teamName.lowercase() in favoriteTeamNamesLower
+                val isFavTeam = SoccerScheduleRepository.canonicalTeamKey(item.teamName) in favoriteTeamKeys
                 val labelLower = item.zoneLabel.lowercase()
                 val zoneColor = when {
                     labelLower.contains("champions") -> Color.rgb(34, 197, 94)
@@ -1085,7 +1085,7 @@ class PlayerActivity : ComponentActivity() {
             favoriteChannelIds.clear()
             favoriteChannelIds.addAll(savedFavs)
             favoriteLeagueCodes = savedFavLeagues.mapNotNull { scheduleRepo.resolveEspnLeagueCode("", it) }.toSet()
-            favoriteTeamNamesLower = savedFavTeams.map { it.lowercase() }.toSet()
+            favoriteTeamKeys = SoccerScheduleRepository.canonicalFavoriteSet(savedFavTeams)
             orderedTableLeagues = scheduleRepo.standingsLeagues.sortedWith(
                 compareByDescending<SoccerScheduleRepository.LeagueSpec> { it.code in favoriteLeagueCodes }
                     .thenBy { scheduleRepo.standingsLeagues.indexOf(it) }

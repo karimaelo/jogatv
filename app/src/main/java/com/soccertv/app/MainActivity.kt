@@ -1033,7 +1033,16 @@ fun MatchesScreen(
 
         Spacer(Modifier.height(12.dp))
 
-        val filtered = remember(state.matches, state.selectedLeagueFilter, state.favoriteTeams, state.favoriteLeagues, state.liveOnly) {
+        val favTeamKeys = remember(state.favoriteTeams) {
+            SoccerScheduleRepository.canonicalFavoriteSet(state.favoriteTeams)
+        }
+        fun isTeamFav(name: String, key: String = ""): Boolean =
+            (name.isNotBlank() && SoccerScheduleRepository.canonicalTeamKey(name) in favTeamKeys) ||
+                (key.isNotBlank() && SoccerScheduleRepository.canonicalTeamKey(key) in favTeamKeys)
+        fun isMatchTeamFav(m: SoccerMatch): Boolean =
+            isTeamFav(m.homeTeam, m.homeKey) || isTeamFav(m.awayTeam, m.awayKey)
+
+        val filtered = remember(state.matches, state.selectedLeagueFilter, favTeamKeys, state.favoriteLeagues, state.liveOnly) {
             val baseList = if (state.liveOnly) {
                 state.matches.filter { it.statusState == "in" }
             } else {
@@ -1041,28 +1050,14 @@ fun MatchesScreen(
             }
             val list = when (state.selectedLeagueFilter) {
                 "MY_LEAGUES" -> baseList.filter {
-                    it.leagueName in state.favoriteLeagues ||
-                        it.homeTeam in state.favoriteTeams ||
-                        it.awayTeam in state.favoriteTeams ||
-                        it.homeKey in state.favoriteTeams ||
-                        it.awayKey in state.favoriteTeams
+                    it.leagueName in state.favoriteLeagues || isMatchTeamFav(it)
                 }
                 "ALL" -> baseList
-                "FAV" -> baseList.filter {
-                    it.homeTeam in state.favoriteTeams ||
-                        it.awayTeam in state.favoriteTeams ||
-                        it.homeKey in state.favoriteTeams ||
-                        it.awayKey in state.favoriteTeams
-                }
+                "FAV" -> baseList.filter { isMatchTeamFav(it) }
                 else -> baseList.filter { it.leagueName == state.selectedLeagueFilter }
             }
             // Bubble favorite-team matches to top when viewing All
-            list.sortedByDescending {
-                (it.homeTeam in state.favoriteTeams) ||
-                    (it.awayTeam in state.favoriteTeams) ||
-                    (it.homeKey in state.favoriteTeams) ||
-                    (it.awayKey in state.favoriteTeams)
-            }
+            list.sortedByDescending { isMatchTeamFav(it) }
         }
 
         if (state.isLoadingMatches) {
@@ -1112,13 +1107,8 @@ fun MatchesScreen(
                 }
             }
         } else {
-            val topGames = remember(filtered, state.favoriteTeams) {
-                filtered.filter {
-                    it.homeTeam in state.favoriteTeams ||
-                        it.awayTeam in state.favoriteTeams ||
-                        it.homeKey in state.favoriteTeams ||
-                        it.awayKey in state.favoriteTeams
-                }.take(12)
+            val topGames = remember(filtered, favTeamKeys) {
+                filtered.filter { isMatchTeamFav(it) }.take(12)
             }
             val groupedByLeague = remember(filtered, state.favoriteLeagues) {
                 filtered.groupBy { it.leagueName }
@@ -1181,8 +1171,8 @@ fun MatchesScreen(
                                 items(topGames, key = { "top_${it.id}" }) { match ->
                                     MatchCard(
                                         match = match,
-                                        isHomeFav = match.homeTeam in state.favoriteTeams || match.homeKey in state.favoriteTeams,
-                                        isAwayFav = match.awayTeam in state.favoriteTeams || match.awayKey in state.favoriteTeams,
+                                        isHomeFav = isTeamFav(match.homeTeam, match.homeKey),
+                                        isAwayFav = isTeamFav(match.awayTeam, match.awayKey),
                                         isLeagueFav = match.leagueName in state.favoriteLeagues,
                                         datePrefix = datePrefix,
                                         nowMs = nowMs,
@@ -1258,8 +1248,8 @@ fun MatchesScreen(
                             items(leagueMatches, key = { "${leagueName}_${it.id}" }) { match ->
                                 MatchCard(
                                     match = match,
-                                    isHomeFav = match.homeTeam in state.favoriteTeams || match.homeKey in state.favoriteTeams,
-                                    isAwayFav = match.awayTeam in state.favoriteTeams || match.awayKey in state.favoriteTeams,
+                                    isHomeFav = isTeamFav(match.homeTeam, match.homeKey),
+                                    isAwayFav = isTeamFav(match.awayTeam, match.awayKey),
                                     isLeagueFav = isFavLeague,
                                     datePrefix = datePrefix,
                                     nowMs = nowMs,
@@ -2020,8 +2010,13 @@ fun MatchDetailScreen(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val homeFav = match.homeTeam in favoriteTeams || match.homeKey in favoriteTeams
-            val awayFav = match.awayTeam in favoriteTeams || match.awayKey in favoriteTeams
+            val favTeamKeys = remember(favoriteTeams) {
+                SoccerScheduleRepository.canonicalFavoriteSet(favoriteTeams)
+            }
+            val homeFav = SoccerScheduleRepository.canonicalTeamKey(match.homeTeam) in favTeamKeys ||
+                (match.homeKey.isNotBlank() && SoccerScheduleRepository.canonicalTeamKey(match.homeKey) in favTeamKeys)
+            val awayFav = SoccerScheduleRepository.canonicalTeamKey(match.awayTeam) in favTeamKeys ||
+                (match.awayKey.isNotBlank() && SoccerScheduleRepository.canonicalTeamKey(match.awayKey) in favTeamKeys)
             FilterChipButton(
                 label = if (homeFav) "★ ${match.homeTeam} (Favorited)" else "☆ Favorite ${match.homeTeam}",
                 selected = homeFav,
@@ -2419,19 +2414,28 @@ fun FavoritesScreen(
         val rest = all.filter { it !in favoriteTeams }
         favs + rest
     }
-    val allFavMatches = remember(matches, favoriteTeams) {
+    val favTeamKeys = remember(favoriteTeams) {
+        SoccerScheduleRepository.canonicalFavoriteSet(favoriteTeams)
+    }
+    val allFavMatches = remember(matches, favTeamKeys) {
         matches.filter {
-            it.homeTeam in favoriteTeams ||
-                it.awayTeam in favoriteTeams ||
-                it.homeKey in favoriteTeams ||
-                it.awayKey in favoriteTeams
+            SoccerScheduleRepository.canonicalTeamKey(it.homeTeam) in favTeamKeys ||
+                SoccerScheduleRepository.canonicalTeamKey(it.awayTeam) in favTeamKeys ||
+                (it.homeKey.isNotBlank() && SoccerScheduleRepository.canonicalTeamKey(it.homeKey) in favTeamKeys) ||
+                (it.awayKey.isNotBlank() && SoccerScheduleRepository.canonicalTeamKey(it.awayKey) in favTeamKeys)
         }
     }
     val displayedMatches = remember(allFavMatches, selectedTeamFilter) {
         val sel = selectedTeamFilter
         if (sel == null) allFavMatches
-        else allFavMatches.filter {
-            it.homeTeam == sel || it.awayTeam == sel || it.homeKey == sel || it.awayKey == sel
+        else {
+            val selKey = SoccerScheduleRepository.canonicalTeamKey(sel)
+            allFavMatches.filter {
+                SoccerScheduleRepository.canonicalTeamKey(it.homeTeam) == selKey ||
+                    SoccerScheduleRepository.canonicalTeamKey(it.awayTeam) == selKey ||
+                    (it.homeKey.isNotBlank() && SoccerScheduleRepository.canonicalTeamKey(it.homeKey) == selKey) ||
+                    (it.awayKey.isNotBlank() && SoccerScheduleRepository.canonicalTeamKey(it.awayKey) == selKey)
+            }
         }
     }
 
@@ -2588,7 +2592,7 @@ fun FavoritesScreen(
                 contentPadding = PaddingValues(bottom = 24.dp)
             ) {
                 items(filteredTeams) { team ->
-                    val isFav = team in favoriteTeams
+                    val isFav = SoccerScheduleRepository.canonicalTeamKey(team) in favTeamKeys
                     var focused by remember { mutableStateOf(false) }
                     Surface(
                         modifier = Modifier
@@ -2689,8 +2693,10 @@ fun FavoritesScreen(
                     items(displayedMatches, key = { it.id }) { match ->
                         MatchCard(
                             match = match,
-                            isHomeFav = match.homeTeam in favoriteTeams || match.homeKey in favoriteTeams,
-                            isAwayFav = match.awayTeam in favoriteTeams || match.awayKey in favoriteTeams,
+                            isHomeFav = SoccerScheduleRepository.canonicalTeamKey(match.homeTeam) in favTeamKeys ||
+                                (match.homeKey.isNotBlank() && SoccerScheduleRepository.canonicalTeamKey(match.homeKey) in favTeamKeys),
+                            isAwayFav = SoccerScheduleRepository.canonicalTeamKey(match.awayTeam) in favTeamKeys ||
+                                (match.awayKey.isNotBlank() && SoccerScheduleRepository.canonicalTeamKey(match.awayKey) in favTeamKeys),
                             isLeagueFav = match.leagueName in favoriteLeagues,
                             datePrefix = datePrefix,
                             nowMs = favNowMs,
@@ -2923,11 +2929,11 @@ fun StandingsTableView(
         return
     }
 
-    val highlightLower = remember(highlightTeams) {
-        highlightTeams.filter { it.isNotBlank() }.map { it.lowercase() }.toSet()
+    val highlightKeys = remember(highlightTeams) {
+        SoccerScheduleRepository.canonicalFavoriteSet(highlightTeams)
     }
-    val favLower = remember(favoriteTeams) {
-        favoriteTeams.map { it.lowercase() }.toSet()
+    val favKeys = remember(favoriteTeams) {
+        SoccerScheduleRepository.canonicalFavoriteSet(favoriteTeams)
     }
 
     Box(modifier = modifier, contentAlignment = Alignment.TopCenter) {
@@ -3026,8 +3032,9 @@ fun StandingsTableView(
                 ) {
                     items(standings.rows.size, key = { idx -> "${standings.leagueCode}_${standings.rows[idx].teamName}" }) { idx ->
                         val row = standings.rows[idx]
-                        val isMatchTeam = row.teamName.lowercase() in highlightLower
-                        val isFav = row.teamName.lowercase() in favLower
+                        val rowKey = SoccerScheduleRepository.canonicalTeamKey(row.teamName)
+                        val isMatchTeam = rowKey in highlightKeys
+                        val isFav = rowKey in favKeys
                         val zoneBar = resolveZoneBarColor(row.zoneColor, row.zoneLabel)
                         var focused by remember { mutableStateOf(false) }
 

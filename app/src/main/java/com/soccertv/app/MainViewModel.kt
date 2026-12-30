@@ -494,7 +494,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleFavoriteTeam(teamName: String) {
         viewModelScope.launch {
-            val updated = playlistRepo.toggleFavoriteTeam(teamName)
+            val targetKey = SoccerScheduleRepository.canonicalTeamKey(teamName)
+            val existingAlias = _uiState.value.favoriteTeams.firstOrNull { fav ->
+                SoccerScheduleRepository.canonicalTeamKey(fav) == targetKey
+            }
+            val updated = playlistRepo.toggleFavoriteTeam(existingAlias ?: teamName)
             _uiState.update { it.copy(favoriteTeams = updated) }
             pushCurrentStateToCloud()
         }

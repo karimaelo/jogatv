@@ -36,6 +36,75 @@ class SoccerScheduleRepository {
         .readTimeout(25, TimeUnit.SECONDS)
         .build()
 
+    companion object {
+        val TEAM_ALIASES: Map<String, List<String>> = mapOf(
+            "Inter Milan" to listOf("Internazionale", "Inter", "FC Internazionale Milano", "Inter Milano"),
+            "Atlético Madrid" to listOf("Atletico Madrid", "Atlético de Madrid", "Atletico de Madrid"),
+            "AC Milan" to listOf("Milan"),
+            "AS Roma" to listOf("Roma"),
+            "Bayern Munich" to listOf("FC Bayern München", "FC Bayern Munich", "Bayern"),
+            "Paris Saint-Germain" to listOf("PSG", "Paris SG"),
+            "Inter Miami" to listOf("Inter Miami CF"),
+            "Wolverhampton Wanderers" to listOf("Wolves", "Wolverhampton"),
+            "Tottenham Hotspur" to listOf("Tottenham", "Spurs"),
+            "Brighton & Hove Albion" to listOf("Brighton"),
+            "West Ham United" to listOf("West Ham"),
+            "Newcastle United" to listOf("Newcastle"),
+            "Nottingham Forest" to listOf("Nottm Forest", "Nott'm Forest"),
+            "AFC Bournemouth" to listOf("Bournemouth"),
+            "Sporting CP" to listOf("Sporting Lisbon", "Sporting Clube de Portugal"),
+            "FC Porto" to listOf("Porto"),
+            "Manchester United" to listOf("Man United", "Man Utd"),
+            "Manchester City" to listOf("Man City"),
+            "Borussia Dortmund" to listOf("Dortmund", "BVB"),
+            "Bayer Leverkusen" to listOf("Leverkusen", "Bayer 04 Leverkusen"),
+            "RB Leipzig" to listOf("Leipzig"),
+            "Eintracht Frankfurt" to listOf("Frankfurt"),
+            "Athletic Club" to listOf("Athletic Bilbao"),
+            "Real Betis" to listOf("Betis"),
+            "Al-Hilal" to listOf("Al Hilal"),
+            "Al-Nassr" to listOf("Al Nassr"),
+            "Al-Ittihad" to listOf("Al Ittihad"),
+            "Al-Ahli" to listOf("Al Ahli"),
+            "Olympique Marseille" to listOf("Marseille", "OM"),
+            "Olympique Lyonnais" to listOf("Lyon", "OL"),
+            "AS Monaco" to listOf("Monaco"),
+            "LOSC Lille" to listOf("Lille"),
+            "PSV Eindhoven" to listOf("PSV"),
+            "SL Benfica" to listOf("Benfica"),
+            "Ajax" to listOf("AFC Ajax"),
+            "Feyenoord" to listOf("Feyenoord Rotterdam")
+        )
+
+        private val aliasToCanonicalKey: Map<String, String> by lazy {
+            val map = HashMap<String, String>()
+            for ((canonical, alts) in TEAM_ALIASES) {
+                val key = normalizeTeamKey(canonical)
+                map[key] = key
+                for (alt in alts) {
+                    map[normalizeTeamKey(alt)] = key
+                }
+            }
+            map
+        }
+
+        fun normalizeTeamKey(name: String): String {
+            return java.text.Normalizer.normalize(name.trim().lowercase(), java.text.Normalizer.Form.NFD)
+                .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+                .replace(Regex("[^a-z0-9\\s]"), " ")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+        }
+
+        fun canonicalTeamKey(name: String): String {
+            val norm = normalizeTeamKey(name)
+            return aliasToCanonicalKey[norm] ?: norm
+        }
+
+        fun canonicalFavoriteSet(teams: Collection<String>): Set<String> =
+            teams.filter { it.isNotBlank() }.map { canonicalTeamKey(it) }.toSet()
+    }
+
     data class LeagueSpec(val code: String, val displayName: String)
 
     val leagues = listOf(
@@ -198,15 +267,15 @@ class SoccerScheduleRepository {
                 ascr < hs -> LiveDelta(0, ascr - hs, 0, 0, 1, scoreStr)
                 else -> LiveDelta(1, 0, 0, 1, 0, scoreStr)
             }
-            liveByTeam[m.homeTeam.lowercase()] = homeDelta
-            if (m.homeKey.isNotBlank()) liveByTeam[m.homeKey.lowercase()] = homeDelta
-            liveByTeam[m.awayTeam.lowercase()] = awayDelta
-            if (m.awayKey.isNotBlank()) liveByTeam[m.awayKey.lowercase()] = awayDelta
+            liveByTeam[canonicalTeamKey(m.homeTeam)] = homeDelta
+            if (m.homeKey.isNotBlank()) liveByTeam[canonicalTeamKey(m.homeKey)] = homeDelta
+            liveByTeam[canonicalTeamKey(m.awayTeam)] = awayDelta
+            if (m.awayKey.isNotBlank()) liveByTeam[canonicalTeamKey(m.awayKey)] = awayDelta
         }
 
         var appliedAny = false
         val updatedRows = base.rows.map { row ->
-            val delta = liveByTeam[row.teamName.lowercase()]
+            val delta = liveByTeam[canonicalTeamKey(row.teamName)]
             if (delta != null) {
                 appliedAny = true
                 row.copy(
@@ -283,25 +352,7 @@ class SoccerScheduleRepository {
             }
         }
         // Common display-name aliases so KnownTeams names always resolve to ESPN logos
-        val aliases = mapOf(
-            "Inter Milan" to listOf("Internazionale", "Inter"),
-            "Atlético Madrid" to listOf("Atletico Madrid", "Atlético de Madrid"),
-            "AC Milan" to listOf("Milan"),
-            "AS Roma" to listOf("Roma"),
-            "Bayern Munich" to listOf("FC Bayern München", "Bayern"),
-            "Paris Saint-Germain" to listOf("PSG"),
-            "Inter Miami" to listOf("Inter Miami CF"),
-            "Wolverhampton Wanderers" to listOf("Wolves"),
-            "Tottenham Hotspur" to listOf("Tottenham"),
-            "Brighton & Hove Albion" to listOf("Brighton"),
-            "West Ham United" to listOf("West Ham"),
-            "Newcastle United" to listOf("Newcastle"),
-            "Nottingham Forest" to listOf("Nottm Forest"),
-            "AFC Bournemouth" to listOf("Bournemouth"),
-            "Sporting CP" to listOf("Sporting Lisbon"),
-            "FC Porto" to listOf("Porto")
-        )
-        for ((canonical, alts) in aliases) {
+        for ((canonical, alts) in TEAM_ALIASES) {
             val found = result[canonical]?.takeIf { it.isNotBlank() }
                 ?: alts.firstNotNullOfOrNull { alt -> result[alt]?.takeIf { it.isNotBlank() } }
             if (found != null) {
