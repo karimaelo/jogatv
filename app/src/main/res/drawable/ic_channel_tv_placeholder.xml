@@ -1,0 +1,18 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- TiviMate-style rounded square badge with bold geometric TV cutout -->
+    <path
+        android:fillColor="#599AA3AF"
+        android:pathData="M11,5 L37,5 C40.31,5 43,7.69 43,11 L43,37 C43,40.31 40.31,43 37,43 L11,43 C7.69,43 5,40.31 5,37 L5,11 C5,7.69 7.69,5 11,5 Z" />
+    <!-- Bold geometric 'T' -->
+    <path
+        android:fillColor="#CC0E1117"
+        android:pathData="M10.5,16 L24.5,16 L24.5,20.2 L19.8,20.2 L19.8,33 L15.2,33 L15.2,20.2 L10.5,20.2 Z" />
+    <!-- Bold geometric 'V' -->
+    <path
+        android:fillColor="#CC0E1117"
+        android:pathData="M24.2,16 L29.0,16 L31.6,27.0 L34.2,16 L38.8,16 L34.1,33 L29.1,33 Z" />
+</vector>

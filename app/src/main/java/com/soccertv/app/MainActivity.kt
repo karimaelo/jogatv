@@ -120,6 +120,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -2074,26 +2075,30 @@ fun ChannelRowCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                    // Clean frameless channel logo (TiviMate style — no pill box behind logo)
+                    // Frameless channel logo with TiviMate-style TV badge placeholder when missing/broken
+                    val tvPlaceholder = painterResource(id = R.drawable.ic_channel_tv_placeholder)
                     Box(
                         modifier = Modifier
                             .width(42.dp)
-                            .height(30.dp),
+                            .height(34.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         if (channel.logoUrl.isNotBlank()) {
                             AsyncImage(
                                 model = channel.logoUrl,
                                 contentDescription = channel.name,
+                                placeholder = tvPlaceholder,
+                                error = tvPlaceholder,
+                                fallback = tvPlaceholder,
                                 modifier = Modifier.fillMaxSize(),
                                 contentScale = ContentScale.Fit
                             )
                         } else {
-                            Text(
-                                text = "TV",
-                                color = MutedText,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
+                            Image(
+                                painter = tvPlaceholder,
+                                contentDescription = channel.name,
+                                modifier = Modifier.size(34.dp),
+                                contentScale = ContentScale.Fit
                             )
                         }
                     }

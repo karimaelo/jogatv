@@ -222,7 +222,6 @@ class PlayerActivity : ComponentActivity() {
         }
         infoToastLogo = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
-            visibility = View.GONE
         }
         val toastTextCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -290,7 +289,6 @@ class PlayerActivity : ComponentActivity() {
         }
         barLogoView = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
-            visibility = View.GONE
         }
         val barTitleCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -442,7 +440,7 @@ class PlayerActivity : ComponentActivity() {
                 val row: LinearLayout
                 val activeBar: View
                 val logoImg: ImageView
-                val fallbackTv: TextView
+                val numTv: TextView
                 val nameTv: TextView
                 val liveDot: TextView
 
@@ -451,7 +449,7 @@ class PlayerActivity : ComponentActivity() {
                     val h = convertView.tag as RowHolder
                     activeBar = h.activeBar
                     logoImg = h.logoImg
-                    fallbackTv = h.fallbackTv
+                    numTv = h.numTv
                     nameTv = h.nameTv
                     liveDot = h.liveDot
                 } else {
@@ -467,32 +465,15 @@ class PlayerActivity : ComponentActivity() {
                             cornerRadius = 2f * density
                         }
                     }
-                    val logoSlot = FrameLayout(this@PlayerActivity)
                     logoImg = ImageView(this@PlayerActivity).apply {
                         scaleType = ImageView.ScaleType.FIT_CENTER
                     }
-                    fallbackTv = TextView(this@PlayerActivity).apply {
-                        text = "TV"
-                        setTextColor(Color.argb(140, 203, 213, 225))
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    numTv = TextView(this@PlayerActivity).apply {
+                        setTextColor(Color.argb(170, 203, 213, 225))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                         typeface = Typeface.DEFAULT_BOLD
-                        gravity = Gravity.CENTER
+                        gravity = Gravity.END
                     }
-                    logoSlot.addView(
-                        fallbackTv,
-                        FrameLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.MATCH_PARENT
-                        )
-                    )
-                    logoSlot.addView(
-                        logoImg,
-                        FrameLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.MATCH_PARENT
-                        )
-                    )
-
                     nameTv = TextView(this@PlayerActivity).apply {
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
                         maxLines = 1
@@ -507,11 +488,15 @@ class PlayerActivity : ComponentActivity() {
 
                     row.addView(
                         activeBar,
-                        LinearLayout.LayoutParams(dp(3), dp(22)).apply { rightMargin = dp(10) }
+                        LinearLayout.LayoutParams(dp(3), dp(22)).apply { rightMargin = dp(8) }
                     )
                     row.addView(
-                        logoSlot,
-                        LinearLayout.LayoutParams(dp(40), dp(28)).apply { rightMargin = dp(12) }
+                        logoImg,
+                        LinearLayout.LayoutParams(dp(36), dp(30)).apply { rightMargin = dp(10) }
+                    )
+                    row.addView(
+                        numTv,
+                        LinearLayout.LayoutParams(dp(24), ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) }
                     )
                     row.addView(
                         nameTv,
@@ -524,7 +509,7 @@ class PlayerActivity : ComponentActivity() {
                             ViewGroup.LayoutParams.WRAP_CONTENT
                         ).apply { leftMargin = dp(8) }
                     )
-                    row.tag = RowHolder(activeBar, logoImg, fallbackTv, nameTv, liveDot)
+                    row.tag = RowHolder(activeBar, logoImg, numTv, nameTv, liveDot)
                 }
 
                 val isCurrent = position == currentIndex
@@ -533,28 +518,23 @@ class PlayerActivity : ComponentActivity() {
 
                 activeBar.visibility = if (isCurrent) View.VISIBLE else View.INVISIBLE
                 row.setBackgroundColor(if (isCurrent) Color.argb(30, 34, 197, 94) else Color.TRANSPARENT)
+                numTv.text = "${position + 1}"
+                numTv.setTextColor(if (isCurrent) Color.rgb(134, 239, 172) else Color.argb(165, 203, 213, 225))
                 nameTv.text = chName
                 nameTv.setTextColor(if (isCurrent) Color.rgb(134, 239, 172) else Color.WHITE)
                 nameTv.typeface = if (isCurrent) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
                 liveDot.visibility = if (isCurrent) View.VISIBLE else View.GONE
 
                 if (logoUrl.isNotBlank()) {
-                    fallbackTv.visibility = View.GONE
-                    logoImg.visibility = View.VISIBLE
                     logoImg.load(logoUrl) {
                         crossfade(false)
                         size(128, 96)
-                        listener(
-                            onError = { _, _ ->
-                                logoImg.visibility = View.GONE
-                                fallbackTv.visibility = View.VISIBLE
-                            }
-                        )
+                        placeholder(R.drawable.ic_channel_tv_placeholder)
+                        error(R.drawable.ic_channel_tv_placeholder)
+                        fallback(R.drawable.ic_channel_tv_placeholder)
                     }
                 } else {
-                    logoImg.setImageDrawable(null)
-                    logoImg.visibility = View.GONE
-                    fallbackTv.visibility = View.VISIBLE
+                    logoImg.setImageResource(R.drawable.ic_channel_tv_placeholder)
                 }
 
                 return row
@@ -596,7 +576,7 @@ class PlayerActivity : ComponentActivity() {
     private data class RowHolder(
         val activeBar: View,
         val logoImg: ImageView,
-        val fallbackTv: TextView,
+        val numTv: TextView,
         val nameTv: TextView,
         val liveDot: TextView
     )
@@ -604,16 +584,17 @@ class PlayerActivity : ComponentActivity() {
     private fun updateCurrentChannelLogos() {
         val logo = channelLogo.trim()
         listOf(infoToastLogo, barLogoView).forEach { img ->
+            img.visibility = View.VISIBLE
             if (logo.isNotBlank()) {
-                img.visibility = View.VISIBLE
                 img.load(logo) {
                     crossfade(true)
                     size(160, 110)
-                    listener(onError = { _, _ -> img.visibility = View.GONE })
+                    placeholder(R.drawable.ic_channel_tv_placeholder)
+                    error(R.drawable.ic_channel_tv_placeholder)
+                    fallback(R.drawable.ic_channel_tv_placeholder)
                 }
             } else {
-                img.setImageDrawable(null)
-                img.visibility = View.GONE
+                img.setImageResource(R.drawable.ic_channel_tv_placeholder)
             }
         }
     }
