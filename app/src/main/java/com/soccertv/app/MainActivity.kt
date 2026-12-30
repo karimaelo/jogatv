@@ -1100,6 +1100,13 @@ fun MatchesScreen(
                     else -> state.selectedDate.format(DateTimeFormatter.ofPattern("EEE M/d"))
                 }
             }
+            var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+            LaunchedEffect(Unit) {
+                while (true) {
+                    delay(30_000L)
+                    nowMs = System.currentTimeMillis()
+                }
+            }
 
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -1144,6 +1151,7 @@ fun MatchesScreen(
                                         isAwayFav = match.awayTeam in state.favoriteTeams || match.awayKey in state.favoriteTeams,
                                         isLeagueFav = match.leagueName in state.favoriteLeagues,
                                         datePrefix = datePrefix,
+                                        nowMs = nowMs,
                                         modifier = Modifier.width(196.dp),
                                         onClick = { onMatchClick(match) }
                                     )
@@ -1220,6 +1228,7 @@ fun MatchesScreen(
                                     isAwayFav = match.awayTeam in state.favoriteTeams || match.awayKey in state.favoriteTeams,
                                     isLeagueFav = isFavLeague,
                                     datePrefix = datePrefix,
+                                    nowMs = nowMs,
                                     modifier = Modifier.width(196.dp),
                                     onClick = { onMatchClick(match) }
                                 )
@@ -1509,6 +1518,7 @@ fun MatchCard(
     isAwayFav: Boolean,
     isLeagueFav: Boolean = false,
     datePrefix: String = "",
+    nowMs: Long = System.currentTimeMillis(),
     modifier: Modifier = Modifier.fillMaxWidth(),
     onClick: () -> Unit
 ) {
@@ -1538,9 +1548,17 @@ fun MatchCard(
                 .format(DateTimeFormatter.ofPattern("h:mm a"))
         }
     }
-    val badgeText = when (match.statusState) {
-        "in" -> "LIVE ${match.statusDetail}"
-        "post" -> if (localTime.isNotBlank()) "$localTime • ${match.statusDetail.ifBlank { "FT" }}" else match.statusDetail.ifBlank { "FT" }
+    val diffMs = if (match.startTimeMs > 0L) match.startTimeMs - nowMs else Long.MAX_VALUE
+    val minsUntil = if (diffMs in -120_000L..1_800_000L) {
+        ((diffMs + 59_999L) / 60_000L).toInt().coerceAtLeast(0)
+    } else -1
+    val isStartingSoon = match.statusState == "pre" && minsUntil in 0..30
+
+    val badgeText = when {
+        match.statusState == "in" -> "LIVE ${match.statusDetail}"
+        match.statusState == "post" -> if (localTime.isNotBlank()) "$localTime • ${match.statusDetail.ifBlank { "FT" }}" else match.statusDetail.ifBlank { "FT" }
+        isStartingSoon && minsUntil >= 1 -> "In ${minsUntil}m"
+        isStartingSoon -> "Starting soon"
         else -> if (datePrefix.isNotBlank() && localTime.isNotBlank()) "$datePrefix $localTime" else localTime
     }
 
@@ -1644,7 +1662,7 @@ fun MatchCard(
                     }
                 }
 
-                // Top-left floating time / LIVE pill
+                // Top-left floating time / countdown / LIVE pill
                 if (badgeText.isNotBlank()) {
                     Text(
                         text = badgeText,
@@ -1655,7 +1673,11 @@ fun MatchCard(
                             .align(Alignment.TopStart)
                             .padding(6.dp)
                             .background(
-                                color = if (match.statusState == "in") LiveRed else Color(0xA6090B0E),
+                                color = when {
+                                    match.statusState == "in" -> LiveRed
+                                    isStartingSoon -> Color(0xE0D97706)
+                                    else -> Color(0xA6090B0E)
+                                },
                                 shape = RoundedCornerShape(8.dp)
                             )
                             .padding(horizontal = 7.dp, vertical = 2.dp)
@@ -2543,6 +2565,13 @@ fun FavoritesScreen(
                     )
                 }
             } else {
+                var favNowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+                LaunchedEffect(Unit) {
+                    while (true) {
+                        delay(30_000L)
+                        favNowMs = System.currentTimeMillis()
+                    }
+                }
                 LazyVerticalGrid(
                     columns = GridCells.FixedSize(196.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -2556,6 +2585,7 @@ fun FavoritesScreen(
                             isAwayFav = match.awayTeam in favoriteTeams || match.awayKey in favoriteTeams,
                             isLeagueFav = match.leagueName in favoriteLeagues,
                             datePrefix = datePrefix,
+                            nowMs = favNowMs,
                             modifier = Modifier.width(196.dp),
                             onClick = { onMatchClick(match) }
                         )
