@@ -148,14 +148,20 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-private val BgDark = Color(0xFF0B1120)
-private val CardDark = Color(0xFF162032)
-private val CardFocused = Color(0xFF1E2D45)
+// TiviMate 6.0-inspired obsidian cinema palette (charcoal depth, frosted glass, luminous white TV focus)
+private val BgDark = Color(0xFF0D1014)
+private val BgTopGlow = Color(0xFF151A22)
+private val PanelDark = Color(0xFF14181F)
+private val CardDark = Color(0xFF1A1F27)
+private val CardFocused = Color(0xFF28303B)
+private val DialogGlass = Color(0xEC141820)
+private val GlassTint = Color(0x14FFFFFF)
+private val HairlineBorder = Color(0x16FFFFFF)
 private val AccentGreen = Color(0xFF22C55E)
-private val FocusCyan = Color(0xFF38BDF8)
+private val FocusCyan = Color(0xFFFFFFFF) // Luminous white TV focus highlight (TiviMate / Google TV style)
 private val LiveRed = Color(0xFFEF4444)
 private val GoldStar = Color(0xFFFACC15)
-private val MutedText = Color(0xFF94A3B8)
+private val MutedText = Color(0xFF9AA3AF)
 
 class MainActivity : ComponentActivity() {
 
@@ -206,7 +212,8 @@ fun SoccerTvApp(viewModel: MainViewModel) {
         }
         AlertDialog(
             onDismissRequest = { if (!state.isDownloadingUpdate) viewModel.dismissUpdatePrompt() },
-            containerColor = CardDark,
+            containerColor = DialogGlass,
+            shape = RoundedCornerShape(20.dp),
             title = {
                 Text(
                     "Update Available (${update.versionTag})",
@@ -281,7 +288,8 @@ fun SoccerTvApp(viewModel: MainViewModel) {
         }
         AlertDialog(
             onDismissRequest = { showExitConfirm = false },
-            containerColor = CardDark,
+            containerColor = DialogGlass,
+            shape = RoundedCornerShape(20.dp),
             title = {
                 Text("Exit JogaTV?", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
             },
@@ -344,22 +352,30 @@ fun SoccerTvApp(viewModel: MainViewModel) {
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(BgTopGlow, BgDark, Color(0xFF0A0C10))
+                )
+            )
+    ) {
         // Main Content Area (fixed 76dp left inset so expanding the drawer never squishes content)
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(start = 76.dp)
-                .padding(horizontal = 20.dp, vertical = 14.dp)
+                .padding(horizontal = 24.dp, vertical = 16.dp)
         ) {
             state.statusMessage?.let { msg ->
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(FocusCyan.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                        .background(AccentGreen.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 14.dp, vertical = 9.dp)
                 ) {
-                    Text(text = msg, color = FocusCyan, fontSize = 14.sp)
+                    Text(text = msg, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 }
                 Spacer(Modifier.height(12.dp))
             }
@@ -419,120 +435,143 @@ fun SoccerTvApp(viewModel: MainViewModel) {
             }
         }
 
-        // Dimmed backdrop when side panel is expanded (translucent overlay)
+        // Dimmed backdrop when side panel is expanded (TiviMate 6.0 translucent overlay)
         if (navExpanded) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .zIndex(1f)
-                    .background(Color.Black.copy(alpha = 0.42f))
+                    .background(Color.Black.copy(alpha = 0.48f))
             )
         }
 
-        // Left Side Navigation Panel (TiviMate-style translucent glass overlay when expanded)
-        Column(
+        // Left Side Navigation Panel (TiviMate 6.0 obsidian glass overlay)
+        Box(
             modifier = Modifier
                 .width(railWidth)
                 .fillMaxHeight()
                 .zIndex(2f)
                 .background(
-                    if (navExpanded) Color(0xFF070B14).copy(alpha = 0.82f)
-                    else Color(0xFF070B14).copy(alpha = 0.94f)
-                )
-                .onFocusChanged { navExpanded = it.hasFocus }
-                .onPreviewKeyEvent { keyEvent ->
-                    if (keyEvent.type == KeyEventType.KeyDown &&
-                        keyEvent.key == Key.DirectionRight &&
-                        state.selectedTab == AppTab.CHANNELS
-                    ) {
-                        val moved = runCatching { channelsFirstGroupFocus.requestFocus(); true }.getOrDefault(false)
-                        if (moved) return@onPreviewKeyEvent true
-                    }
-                    false
-                }
-                .padding(horizontal = 12.dp, vertical = 22.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
-                ) {
-                    JogaTvLogo(modifier = Modifier.size(38.dp))
                     if (navExpanded) {
-                        Spacer(Modifier.width(12.dp))
-                        Row {
-                            Text(
-                                text = "Joga",
-                                fontSize = 21.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color.White,
-                                maxLines = 1
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                Color(0xEB0B0D11),
+                                Color(0xD4101319)
                             )
-                            Text(
-                                text = "TV",
-                                fontSize = 21.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = AccentGreen,
-                                maxLines = 1
-                            )
+                        )
+                    } else {
+                        Brush.horizontalGradient(
+                            colors = listOf(Color(0xFF0B0D11), Color(0xFF0D1015))
+                        )
+                    }
+                )
+        ) {
+            // Hairline right glass edge divider
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(Color.White.copy(alpha = if (navExpanded) 0.10f else 0.06f))
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onFocusChanged { navExpanded = it.hasFocus }
+                    .onPreviewKeyEvent { keyEvent ->
+                        if (keyEvent.type == KeyEventType.KeyDown &&
+                            keyEvent.key == Key.DirectionRight &&
+                            state.selectedTab == AppTab.CHANNELS
+                        ) {
+                            val moved = runCatching { channelsFirstGroupFocus.requestFocus(); true }.getOrDefault(false)
+                            if (moved) return@onPreviewKeyEvent true
+                        }
+                        false
+                    }
+                    .padding(horizontal = 12.dp, vertical = 22.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
+                    ) {
+                        JogaTvLogo(modifier = Modifier.size(38.dp))
+                        if (navExpanded) {
+                            Spacer(Modifier.width(12.dp))
+                            Row {
+                                Text(
+                                    text = "Joga",
+                                    fontSize = 21.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = "TV",
+                                    fontSize = 21.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = AccentGreen,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    SideNavItem(
+                        label = "Matches",
+                        icon = Icons.Default.SportsSoccer,
+                        selected = state.selectedTab == AppTab.MATCHES,
+                        expanded = navExpanded,
+                        onClick = { viewModel.selectTab(AppTab.MATCHES) }
+                    )
+                    SideNavItem(
+                        label = "Favorites (${state.favoriteTeams.size})",
+                        icon = Icons.Default.Star,
+                        selected = state.selectedTab == AppTab.FAVORITES,
+                        expanded = navExpanded,
+                        onClick = { viewModel.selectTab(AppTab.FAVORITES) }
+                    )
+                    SideNavItem(
+                        label = "Channels",
+                        icon = Icons.Default.LiveTv,
+                        selected = state.selectedTab == AppTab.CHANNELS,
+                        expanded = navExpanded,
+                        onClick = { viewModel.selectTab(AppTab.CHANNELS) }
+                    )
+                    SideNavItem(
+                        label = "Settings",
+                        icon = Icons.Default.Settings,
+                        selected = state.selectedTab == AppTab.SOURCES,
+                        expanded = navExpanded,
+                        onClick = { viewModel.selectTab(AppTab.SOURCES) }
+                    )
                 }
 
-                Spacer(Modifier.height(10.dp))
-
-                SideNavItem(
-                    label = "Matches",
-                    icon = Icons.Default.SportsSoccer,
-                    selected = state.selectedTab == AppTab.MATCHES,
-                    expanded = navExpanded,
-                    onClick = { viewModel.selectTab(AppTab.MATCHES) }
-                )
-                SideNavItem(
-                    label = "Favorites (${state.favoriteTeams.size})",
-                    icon = Icons.Default.Star,
-                    selected = state.selectedTab == AppTab.FAVORITES,
-                    expanded = navExpanded,
-                    onClick = { viewModel.selectTab(AppTab.FAVORITES) }
-                )
-                SideNavItem(
-                    label = "Channels",
-                    icon = Icons.Default.LiveTv,
-                    selected = state.selectedTab == AppTab.CHANNELS,
-                    expanded = navExpanded,
-                    onClick = { viewModel.selectTab(AppTab.CHANNELS) }
-                )
-                SideNavItem(
-                    label = "Settings",
-                    icon = Icons.Default.Settings,
-                    selected = state.selectedTab == AppTab.SOURCES,
-                    expanded = navExpanded,
-                    onClick = { viewModel.selectTab(AppTab.SOURCES) }
-                )
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SideNavItem(
-                    label = "Exit JogaTV",
-                    icon = Icons.Default.PowerSettingsNew,
-                    selected = false,
-                    expanded = navExpanded,
-                    onClick = { showExitConfirm = true }
-                )
-                if (navExpanded) {
-                    Column(modifier = Modifier.padding(horizontal = 12.dp)) {
-                        Text(
-                            text = "v${state.currentVersion}",
-                            color = MutedText,
-                            fontSize = 12.sp
-                        )
-                        if (state.channels.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SideNavItem(
+                        label = "Exit JogaTV",
+                        icon = Icons.Default.PowerSettingsNew,
+                        selected = false,
+                        expanded = navExpanded,
+                        onClick = { showExitConfirm = true }
+                    )
+                    if (navExpanded) {
+                        Column(modifier = Modifier.padding(horizontal = 12.dp)) {
                             Text(
-                                text = "${state.channels.size} channels",
-                                color = AccentGreen,
+                                text = "v${state.currentVersion}",
+                                color = MutedText,
                                 fontSize = 12.sp
                             )
+                            if (state.channels.isNotEmpty()) {
+                                Text(
+                                    text = "${state.channels.size} channels",
+                                    color = AccentGreen,
+                                    fontSize = 12.sp
+                                )
+                            }
                         }
                     }
                 }
@@ -552,40 +591,47 @@ fun SideNavItem(
     var focused by remember { mutableStateOf(false) }
     val bgColor = when {
         focused -> Color.White
-        selected -> AccentGreen.copy(alpha = 0.20f)
+        selected -> Color.White.copy(alpha = 0.10f)
         else -> Color.Transparent
     }
     val fgColor = when {
-        focused && selected -> Color(0xFF15803D)
-        focused -> Color(0xFF0F172A)
-        selected -> AccentGreen
-        else -> Color(0xFFCBD5E1)
+        focused -> Color(0xFF0D1014)
+        selected -> Color.White
+        else -> Color(0xFF9AA3AF)
     }
 
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = if (focused) 1.03f else 1f
+                scaleY = if (focused) 1.03f else 1f
+            }
             .onFocusChanged { focused = it.isFocused }
-            .clip(RoundedCornerShape(28.dp))
+            .clip(RoundedCornerShape(14.dp))
             .clickable { onClick() }
             .focusable(),
-        shape = RoundedCornerShape(28.dp),
-        color = bgColor,
-        border = when {
-            focused -> BorderStroke(2.dp, AccentGreen)
-            selected -> BorderStroke(1.dp, AccentGreen.copy(alpha = 0.55f))
-            else -> null
-        }
+        shape = RoundedCornerShape(14.dp),
+        color = bgColor
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier.padding(horizontal = if (expanded) 14.dp else 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = if (expanded) Arrangement.Start else Arrangement.Center
         ) {
+            if (selected && !focused && expanded) {
+                Box(
+                    modifier = Modifier
+                        .width(3.dp)
+                        .height(18.dp)
+                        .background(AccentGreen, RoundedCornerShape(2.dp))
+                )
+                Spacer(Modifier.width(10.dp))
+            }
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = fgColor,
+                tint = if (selected && !focused) AccentGreen else fgColor,
                 modifier = Modifier.size(22.dp)
             )
             if (expanded) {
@@ -672,7 +718,7 @@ fun MatchesScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 12.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
+                colors = CardDefaults.cardColors(containerColor = PanelDark),
                 border = BorderStroke(1.dp, AccentGreen.copy(alpha = 0.5f))
             ) {
                 Row(
@@ -786,7 +832,8 @@ fun MatchesScreen(
             }
             AlertDialog(
                 onDismissRequest = { showDateMenu = false },
-                containerColor = CardDark,
+                containerColor = DialogGlass,
+                shape = RoundedCornerShape(20.dp),
                 title = {
                     Text("Select Date", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 },
@@ -829,7 +876,8 @@ fun MatchesScreen(
             }
             AlertDialog(
                 onDismissRequest = { showLeagueMenu = false },
-                containerColor = CardDark,
+                containerColor = DialogGlass,
+                shape = RoundedCornerShape(20.dp),
                 title = {
                     Text("Filter by League", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 },
@@ -947,7 +995,7 @@ fun MatchesScreen(
                     Box(
                         modifier = Modifier
                             .size(56.dp)
-                            .background(Color(0xFF162032), CircleShape),
+                            .background(CardDark, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -1021,7 +1069,7 @@ fun MatchesScreen(
                                 Box(
                                     modifier = Modifier
                                         .size(26.dp)
-                                        .background(Color(0xFF1E293B), CircleShape),
+                                        .background(CardDark, CircleShape),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
@@ -1087,7 +1135,7 @@ fun MatchesScreen(
                                 Box(
                                     modifier = Modifier
                                         .size(26.dp)
-                                        .background(Color(0xFF1E293B), CircleShape),
+                                        .background(CardDark, CircleShape),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
@@ -1152,23 +1200,16 @@ fun LeagueMenuOptionRow(
         modifier = modifier
             .fillMaxWidth()
             .onFocusChanged { focused = it.isFocused }
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(12.dp))
             .clickable { onClick() }
             .focusable(),
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(12.dp),
         color = when {
-            focused -> CardFocused
-            selected -> AccentGreen.copy(alpha = 0.20f)
-            else -> BgDark
+            focused -> Color.White
+            selected -> AccentGreen.copy(alpha = 0.16f)
+            else -> GlassTint
         },
-        border = BorderStroke(
-            width = if (focused) 2.dp else 1.dp,
-            color = when {
-                focused -> FocusCyan
-                selected -> AccentGreen
-                else -> Color(0xFF243044)
-            }
-        )
+        border = if (selected && !focused) BorderStroke(1.dp, AccentGreen.copy(alpha = 0.45f)) else null
     ) {
         Row(
             modifier = Modifier
@@ -1181,7 +1222,7 @@ fun LeagueMenuOptionRow(
                 if (logoUrl.isNotBlank()) {
                     Box(
                         modifier = Modifier
-                            .size(22.dp)
+                            .size(24.dp)
                             .clip(CircleShape)
                             .background(Color.White)
                             .padding(2.dp),
@@ -1198,16 +1239,25 @@ fun LeagueMenuOptionRow(
                 }
                 Text(
                     text = label,
-                    color = if (selected) AccentGreen else Color.White,
+                    color = when {
+                        focused -> BgDark
+                        selected -> AccentGreen
+                        else -> Color.White
+                    },
                     fontSize = 14.sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                    fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
             if (count != null) {
                 Spacer(Modifier.width(8.dp))
-                Text(text = "$count", color = MutedText, fontSize = 12.sp)
+                Text(
+                    text = "$count",
+                    color = if (focused) BgDark.copy(alpha = 0.7f) else MutedText,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         }
     }
@@ -1223,38 +1273,52 @@ fun FilterChipButton(
     var focused by remember { mutableStateOf(false) }
     Surface(
         modifier = Modifier
+            .graphicsLayer {
+                scaleX = if (focused) 1.03f else 1f
+                scaleY = if (focused) 1.03f else 1f
+            }
             .onFocusChanged { focused = it.isFocused }
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(22.dp))
             .clickable { onClick() }
             .focusable(),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         color = when {
-            selected -> AccentGreen.copy(alpha = 0.25f)
-            focused -> CardFocused
-            else -> CardDark
+            focused -> Color.White
+            selected -> AccentGreen.copy(alpha = 0.18f)
+            else -> GlassTint
         },
-        border = BorderStroke(
-            width = if (focused) 2.dp else 1.dp,
-            color = when {
-                focused -> FocusCyan
-                selected -> AccentGreen
-                else -> Color(0xFF283548)
-            }
-        )
+        border = when {
+            focused -> null
+            selected -> BorderStroke(1.dp, AccentGreen.copy(alpha = 0.55f))
+            else -> BorderStroke(0.5.dp, HairlineBorder)
+        }
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+            modifier = Modifier.padding(horizontal = 15.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (icon != null) {
-                Icon(icon, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                Icon(
+                    icon,
+                    null,
+                    tint = when {
+                        focused -> BgDark
+                        selected -> AccentGreen
+                        else -> Color.White.copy(alpha = 0.9f)
+                    },
+                    modifier = Modifier.size(16.dp)
+                )
                 Spacer(Modifier.width(6.dp))
             }
             Text(
                 text = label,
-                color = if (selected) AccentGreen else Color.White,
+                color = when {
+                    focused -> BgDark
+                    selected -> AccentGreen
+                    else -> Color.White
+                },
                 fontSize = 13.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium
             )
         }
     }
@@ -1437,20 +1501,20 @@ fun MatchCard(
     Card(
         modifier = modifier
             .graphicsLayer {
-                scaleX = if (focused) 1.03f else 1f
-                scaleY = if (focused) 1.03f else 1f
+                scaleX = if (focused) 1.035f else 1f
+                scaleY = if (focused) 1.035f else 1f
             }
             .onFocusChanged { focused = it.isFocused }
             .clickable { onClick() }
             .focusable(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF111827)),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF161A21)),
         border = BorderStroke(
-            width = if (focused) 3.dp else 1.dp,
+            width = if (focused) 2.5.dp else 0.8.dp,
             color = when {
                 focused -> Color.White
                 isHomeFav || isAwayFav -> GoldStar.copy(alpha = 0.55f)
-                else -> Color(0xFF243044)
+                else -> HairlineBorder
             }
         )
     ) {
@@ -1545,7 +1609,7 @@ fun MatchCard(
                             .align(Alignment.TopStart)
                             .padding(6.dp)
                             .background(
-                                color = if (match.statusState == "in") LiveRed else Color(0xCC0B1120),
+                                color = if (match.statusState == "in") LiveRed else Color(0xA6090B0E),
                                 shape = RoundedCornerShape(8.dp)
                             )
                             .padding(horizontal = 7.dp, vertical = 2.dp)
@@ -1562,17 +1626,17 @@ fun MatchCard(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(6.dp)
-                            .background(Color(0xCC0B1120), RoundedCornerShape(8.dp))
+                            .background(Color(0xA6090B0E), RoundedCornerShape(8.dp))
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
             }
 
-            // Bottom Dark Footer with Team Names, Stars & Scores
+            // Bottom Obsidian Footer with Team Names, Stars & Scores
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFF111827))
+                    .background(Color(0xFF161A21))
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
@@ -1596,38 +1660,38 @@ fun LiveFilterChip(active: Boolean, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     Surface(
         modifier = Modifier
+            .graphicsLayer {
+                scaleX = if (focused) 1.03f else 1f
+                scaleY = if (focused) 1.03f else 1f
+            }
             .onFocusChanged { focused = it.isFocused }
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(22.dp))
             .clickable { onClick() }
             .focusable(),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         color = when {
-            active -> Color.White
-            focused -> CardFocused
-            else -> CardDark
+            focused -> Color.White
+            active -> LiveRed
+            else -> GlassTint
         },
-        border = BorderStroke(
-            width = if (focused) 2.dp else 1.dp,
-            color = when {
-                focused -> FocusCyan
-                active -> Color.White
-                else -> Color(0xFF283548)
-            }
-        )
+        border = if (!focused && !active) BorderStroke(0.5.dp, HairlineBorder) else null
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
                     .size(7.dp)
-                    .background(LiveRed, CircleShape)
+                    .background(if (active && !focused) Color.White else LiveRed, CircleShape)
             )
             Spacer(Modifier.width(6.dp))
             Text(
                 text = "LIVE",
-                color = if (active) LiveRed else Color.White,
+                color = when {
+                    focused -> BgDark
+                    else -> Color.White
+                },
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -1688,7 +1752,7 @@ fun TeamScoreRow(name: String, logo: String, score: String, isFav: Boolean = fal
                 Box(
                     modifier = Modifier
                         .size(26.dp)
-                        .background(Color(0xFF283548), CircleShape)
+                        .background(CardDark, CircleShape)
                 )
             }
             Spacer(Modifier.width(10.dp))
@@ -1748,31 +1812,72 @@ fun MatchDetailScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(28.dp)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(BgTopGlow, BgDark, Color(0xFF0A0C10))
+                )
+            )
+            .padding(26.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(
-                onClick = onBack,
-                border = BorderStroke(1.dp, Color(0xFF334155))
+        // Sleek Translucent Hero Match Header
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            color = PanelDark,
+            border = BorderStroke(0.8.dp, HairlineBorder)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Icon(Icons.Default.ArrowBack, null, tint = Color.White)
-                Spacer(Modifier.width(6.dp))
-                Text("Back", color = Color.White)
-            }
-            Spacer(Modifier.width(16.dp))
-            Column {
-                Text(
-                    text = "${match.homeTeam} vs ${match.awayTeam}",
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
+                FilterChipButton(
+                    label = "Back",
+                    selected = false,
+                    icon = Icons.Default.ArrowBack,
+                    onClick = onBack
                 )
-                Text(
-                    text = "${match.leagueName} • $localTime" +
-                        if (match.broadcasters.isNotEmpty()) " • Broadcasters: ${match.broadcasters.joinToString(", ")}" else "",
-                    fontSize = 14.sp,
-                    color = MutedText
-                )
+                if (match.homeLogo.isNotBlank()) {
+                    AsyncImage(
+                        model = match.homeLogo,
+                        contentDescription = match.homeTeam,
+                        modifier = Modifier.size(38.dp),
+                        contentScale = ContentScale.Fit
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    val scoreText = if (match.statusState != "pre" && match.homeScore.isNotBlank()) {
+                        "${match.homeTeam}  ${match.homeScore} - ${match.awayScore}  ${match.awayTeam}"
+                    } else {
+                        "${match.homeTeam}  vs  ${match.awayTeam}"
+                    }
+                    Text(
+                        text = scoreText,
+                        fontSize = 21.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${match.leagueName}  •  $localTime" +
+                            if (match.broadcasters.isNotEmpty()) "  •  ${match.broadcasters.joinToString(", ")}" else "",
+                        fontSize = 13.sp,
+                        color = MutedText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (match.awayLogo.isNotBlank()) {
+                    AsyncImage(
+                        model = match.awayLogo,
+                        contentDescription = match.awayTeam,
+                        modifier = Modifier.size(38.dp),
+                        contentScale = ContentScale.Fit
+                    )
+                }
             }
         }
 
@@ -1946,49 +2051,68 @@ fun ChannelRowCard(
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Card(
+        Surface(
             modifier = Modifier
                 .weight(1f)
                 .onFocusChanged { focused = it.isFocused }
+                .clip(RoundedCornerShape(12.dp))
                 .clickable { onClick() }
                 .focusable(),
-            shape = RoundedCornerShape(10.dp),
-            colors = CardDefaults.cardColors(containerColor = if (focused) CardFocused else CardDark),
-            border = BorderStroke(
-                width = if (focused) 2.dp else 1.dp,
-                color = when {
-                    focused -> FocusCyan
-                    isFavorite -> GoldStar.copy(alpha = 0.5f)
-                    else -> Color(0xFF243044)
-                }
-            )
+            shape = RoundedCornerShape(12.dp),
+            color = when {
+                focused -> Color.White.copy(alpha = 0.14f)
+                else -> CardDark
+            },
+            border = when {
+                focused -> BorderStroke(2.dp, Color.White)
+                isFavorite -> BorderStroke(0.8.dp, GoldStar.copy(alpha = 0.35f))
+                else -> BorderStroke(0.5.dp, HairlineBorder)
+            }
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                    if (channel.logoUrl.isNotBlank()) {
-                        AsyncImage(
-                            model = channel.logoUrl,
-                            contentDescription = channel.name,
-                            modifier = Modifier.size(34.dp),
-                            contentScale = ContentScale.Fit
-                        )
-                        Spacer(Modifier.width(12.dp))
+                    // TiviMate-style framed channel logo container
+                    Box(
+                        modifier = Modifier
+                            .width(48.dp)
+                            .height(32.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color.White.copy(alpha = if (focused) 0.16f else 0.08f))
+                            .padding(horizontal = 4.dp, vertical = 3.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (channel.logoUrl.isNotBlank()) {
+                            AsyncImage(
+                                model = channel.logoUrl,
+                                contentDescription = channel.name,
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Fit
+                            )
+                        } else {
+                            Text(
+                                text = "TV",
+                                color = MutedText,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
+                    Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = channel.name,
                                 color = Color.White,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 15.sp,
+                                fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false)
@@ -1999,13 +2123,13 @@ fun ChannelRowCard(
                                     imageVector = Icons.Default.Star,
                                     contentDescription = "Favorite",
                                     tint = GoldStar,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(14.dp)
                                 )
                             }
                         }
                         Text(
                             text = subtitle,
-                            color = MutedText,
+                            color = if (focused) Color.White.copy(alpha = 0.78f) else MutedText,
                             fontSize = 12.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -2015,8 +2139,8 @@ fun ChannelRowCard(
                 Icon(
                     imageVector = Icons.Default.PlayArrow,
                     contentDescription = "Play",
-                    tint = AccentGreen,
-                    modifier = Modifier.size(28.dp)
+                    tint = if (focused) Color.White else AccentGreen,
+                    modifier = Modifier.size(24.dp)
                 )
             }
         }
@@ -2025,32 +2149,33 @@ fun ChannelRowCard(
             var starFocused by remember { mutableStateOf(false) }
             Surface(
                 modifier = Modifier
-                    .size(54.dp)
+                    .size(52.dp)
                     .onFocusChanged { starFocused = it.isFocused }
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .clickable { onToggleFavorite() }
                     .focusable(),
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
                 color = when {
-                    starFocused -> CardFocused
-                    isFavorite -> GoldStar.copy(alpha = 0.16f)
+                    starFocused -> Color.White
+                    isFavorite -> GoldStar.copy(alpha = 0.14f)
                     else -> CardDark
                 },
-                border = BorderStroke(
-                    width = if (starFocused) 2.dp else 1.dp,
-                    color = when {
-                        starFocused -> FocusCyan
-                        isFavorite -> GoldStar
-                        else -> Color(0xFF243044)
-                    }
-                )
+                border = when {
+                    starFocused -> null
+                    isFavorite -> BorderStroke(0.8.dp, GoldStar.copy(alpha = 0.45f))
+                    else -> BorderStroke(0.5.dp, HairlineBorder)
+                }
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = if (isFavorite) Icons.Default.Star else Icons.Outlined.StarBorder,
                         contentDescription = if (isFavorite) "Remove Favorite" else "Add Favorite",
-                        tint = if (isFavorite) GoldStar else if (starFocused) Color.White else MutedText,
-                        modifier = Modifier.size(24.dp)
+                        tint = when {
+                            starFocused -> BgDark
+                            isFavorite -> GoldStar
+                            else -> MutedText
+                        },
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
@@ -2147,7 +2272,8 @@ fun FavoritesScreen(
         }
         AlertDialog(
             onDismissRequest = { showTeamsDropdown = false },
-            containerColor = CardDark,
+            containerColor = DialogGlass,
+            shape = RoundedCornerShape(20.dp),
             title = {
                 Text(
                     "My Favorite Teams (${sortedFavTeams.size})",
@@ -2200,21 +2326,17 @@ fun FavoritesScreen(
                                 modifier = Modifier
                                     .size(44.dp)
                                     .onFocusChanged { delFocused = it.isFocused }
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(12.dp))
                                     .clickable { onToggleFavorite(team) }
                                     .focusable(),
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (delFocused) LiveRed.copy(alpha = 0.25f) else BgDark,
-                                border = BorderStroke(
-                                    width = if (delFocused) 2.dp else 1.dp,
-                                    color = if (delFocused) LiveRed else Color(0xFF243044)
-                                )
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (delFocused) LiveRed else GlassTint
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Default.Delete,
                                         contentDescription = "Remove $team",
-                                        tint = LiveRed,
+                                        tint = if (delFocused) Color.White else LiveRed,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -2297,21 +2419,20 @@ fun FavoritesScreen(
                 items(filteredTeams) { team ->
                     val isFav = team in favoriteTeams
                     var focused by remember { mutableStateOf(false) }
-                    Card(
+                    Surface(
                         modifier = Modifier
                             .fillMaxWidth()
                             .onFocusChanged { focused = it.isFocused }
+                            .clip(RoundedCornerShape(12.dp))
                             .clickable { onToggleFavorite(team) }
                             .focusable(),
-                        colors = CardDefaults.cardColors(containerColor = if (focused) CardFocused else CardDark),
-                        border = BorderStroke(
-                            width = if (focused) 2.dp else 1.dp,
-                            color = when {
-                                focused -> FocusCyan
-                                isFav -> AccentGreen
-                                else -> Color(0xFF243044)
-                            }
-                        )
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (focused) Color.White else CardDark,
+                        border = when {
+                            focused -> null
+                            isFav -> BorderStroke(1.dp, AccentGreen.copy(alpha = 0.55f))
+                            else -> BorderStroke(0.5.dp, HairlineBorder)
+                        }
                     ) {
                         Row(
                             modifier = Modifier
@@ -2341,8 +2462,9 @@ fun FavoritesScreen(
                             }
                             Text(
                                 text = team,
-                                color = Color.White,
+                                color = if (focused) BgDark else Color.White,
                                 fontSize = 15.sp,
+                                fontWeight = if (focused || isFav) FontWeight.Bold else FontWeight.Medium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
@@ -2351,7 +2473,11 @@ fun FavoritesScreen(
                             Icon(
                                 imageVector = if (isFav) Icons.Default.Star else Icons.Outlined.StarBorder,
                                 contentDescription = null,
-                                tint = if (isFav) GoldStar else MutedText
+                                tint = when {
+                                    isFav -> GoldStar
+                                    focused -> BgDark.copy(alpha = 0.6f)
+                                    else -> MutedText
+                                }
                             )
                         }
                     }
@@ -2516,56 +2642,66 @@ fun AllChannelsScreen(
                 }
             }
         } else {
-            // Two-Pane TV Layout: Left = Channel Groups, Right = Channels in Selected Group
+            // Two-Pane TiviMate 6.0 Layout: Left = Obsidian Glass Groups Column, Right = Channels
             Row(
                 modifier = Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                horizontalArrangement = Arrangement.spacedBy(18.dp)
             ) {
-                // Left Pane: Groups
-                Column(
+                // Left Pane: Groups inside sleek obsidian glass panel
+                Surface(
                     modifier = Modifier
-                        .width(275.dp)
-                        .fillMaxHeight()
+                        .width(280.dp)
+                        .fillMaxHeight(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = PanelDark,
+                    border = BorderStroke(0.8.dp, HairlineBorder)
                 ) {
-                    Text(
-                        text = "GROUPS (${groupNames.size})",
-                        color = MutedText,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(bottom = 8.dp, start = 4.dp)
-                    )
-                    val groupListState = rememberLazyListState()
-                    LazyColumn(
-                        state = groupListState,
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        contentPadding = PaddingValues(bottom = 20.dp)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 10.dp, vertical = 12.dp)
                     ) {
-                        item(key = favKey) {
-                            ChannelGroupRow(
-                                label = "Favorites",
-                                count = favList.size,
-                                isFavoritesGroup = true,
-                                selected = selectedGroup == favKey,
-                                modifier = Modifier.focusRequester(firstGroupFocusRequester),
-                                onFocused = { selectedGroup = favKey },
-                                onClick = {
-                                    selectedGroup = favKey
-                                    focusManager.moveFocus(FocusDirection.Right)
-                                }
-                            )
-                        }
-                        items(groupNames, key = { "grp_$it" }) { grp ->
-                            ChannelGroupRow(
-                                label = grp,
-                                count = groupedMap[grp]?.size ?: 0,
-                                isFavoritesGroup = false,
-                                selected = selectedGroup == grp,
-                                onFocused = { selectedGroup = grp },
-                                onClick = {
-                                    selectedGroup = grp
-                                    focusManager.moveFocus(FocusDirection.Right)
-                                }
-                            )
+                        Text(
+                            text = "GROUPS  •  ${groupNames.size}",
+                            color = MutedText,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp,
+                            modifier = Modifier.padding(bottom = 10.dp, start = 8.dp)
+                        )
+                        val groupListState = rememberLazyListState()
+                        LazyColumn(
+                            state = groupListState,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            contentPadding = PaddingValues(bottom = 16.dp)
+                        ) {
+                            item(key = favKey) {
+                                ChannelGroupRow(
+                                    label = "Favorites",
+                                    count = favList.size,
+                                    isFavoritesGroup = true,
+                                    selected = selectedGroup == favKey,
+                                    modifier = Modifier.focusRequester(firstGroupFocusRequester),
+                                    onFocused = { selectedGroup = favKey },
+                                    onClick = {
+                                        selectedGroup = favKey
+                                        focusManager.moveFocus(FocusDirection.Right)
+                                    }
+                                )
+                            }
+                            items(groupNames, key = { "grp_$it" }) { grp ->
+                                ChannelGroupRow(
+                                    label = grp,
+                                    count = groupedMap[grp]?.size ?: 0,
+                                    isFavoritesGroup = false,
+                                    selected = selectedGroup == grp,
+                                    onFocused = { selectedGroup = grp },
+                                    onClick = {
+                                        selectedGroup = grp
+                                        focusManager.moveFocus(FocusDirection.Right)
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -2655,23 +2791,15 @@ fun ChannelGroupRow(
             .focusable(),
         shape = RoundedCornerShape(10.dp),
         color = when {
-            focused -> CardFocused
-            selected -> AccentGreen.copy(alpha = 0.20f)
-            else -> CardDark
-        },
-        border = BorderStroke(
-            width = if (focused) 2.dp else 1.dp,
-            color = when {
-                focused -> FocusCyan
-                selected -> AccentGreen
-                else -> Color(0xFF243044)
-            }
-        )
+            focused -> Color.White
+            selected -> Color.White.copy(alpha = 0.09f)
+            else -> Color.Transparent
+        }
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 11.dp),
+                .padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -2679,11 +2807,20 @@ fun ChannelGroupRow(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.weight(1f)
             ) {
+                if (selected && !focused) {
+                    Box(
+                        modifier = Modifier
+                            .width(3.dp)
+                            .height(16.dp)
+                            .background(AccentGreen, RoundedCornerShape(2.dp))
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
                 if (isFavoritesGroup) {
                     Icon(
                         imageVector = Icons.Default.Star,
                         contentDescription = null,
-                        tint = GoldStar,
+                        tint = if (focused) Color(0xFFD97706) else GoldStar,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(Modifier.width(6.dp))
@@ -2691,9 +2828,9 @@ fun ChannelGroupRow(
                 Text(
                     text = label,
                     color = when {
-                        focused -> Color.White
-                        selected -> AccentGreen
-                        else -> Color.White
+                        focused -> BgDark
+                        selected -> Color.White
+                        else -> Color(0xFFD1D5DB)
                     },
                     fontSize = 14.sp,
                     fontWeight = if (selected || focused || isFavoritesGroup) FontWeight.Bold else FontWeight.Medium,
@@ -2704,7 +2841,11 @@ fun ChannelGroupRow(
             Spacer(Modifier.width(8.dp))
             Text(
                 text = count.toString(),
-                color = if (selected) AccentGreen else MutedText,
+                color = when {
+                    focused -> BgDark.copy(alpha = 0.72f)
+                    selected -> AccentGreen
+                    else -> MutedText
+                },
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold
             )
@@ -2758,7 +2899,8 @@ fun SourcesScreen(
                 onCancelQrPairing()
                 showEmailDialog = false
             },
-            containerColor = CardDark,
+            containerColor = DialogGlass,
+            shape = RoundedCornerShape(20.dp),
             title = {
                 Text(
                     text = if (showEmailDialog) {
@@ -2890,10 +3032,11 @@ fun SourcesScreen(
 
     Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
         // Left: Cloud Account Sync + Add Source Form
-        Card(
+        Surface(
             modifier = Modifier.weight(1f),
-            colors = CardDefaults.cardColors(containerColor = CardDark),
-            shape = RoundedCornerShape(14.dp)
+            color = PanelDark,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(0.8.dp, HairlineBorder)
         ) {
             Column(
                 modifier = Modifier
@@ -2920,8 +3063,8 @@ fun SourcesScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(
-                            color = if (cloudEmail != null) AccentGreen.copy(alpha = 0.13f) else Color(0xFF10253A),
-                            shape = RoundedCornerShape(10.dp)
+                            color = if (cloudEmail != null) AccentGreen.copy(alpha = 0.12f) else GlassTint,
+                            shape = RoundedCornerShape(12.dp)
                         )
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -3192,14 +3335,20 @@ fun SourcesScreen(
                     val isFav = league in favoriteLeagues
                     val logoUrl = leagueLogoMap[league].orEmpty()
                     var focused by remember { mutableStateOf(false) }
-                    Card(
+                    Surface(
                         modifier = Modifier
                             .fillMaxWidth()
                             .onFocusChanged { focused = it.isFocused }
+                            .clip(RoundedCornerShape(12.dp))
                             .clickable { onToggleFavoriteLeague(league) }
                             .focusable(),
-                        colors = CardDefaults.cardColors(containerColor = if (focused) CardFocused else CardDark),
-                        border = if (focused) BorderStroke(2.dp, FocusCyan) else null
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (focused) Color.White else CardDark,
+                        border = when {
+                            focused -> null
+                            isFav -> BorderStroke(0.8.dp, AccentGreen.copy(alpha = 0.45f))
+                            else -> BorderStroke(0.5.dp, HairlineBorder)
+                        }
                     ) {
                         Row(
                             modifier = Modifier
@@ -3227,13 +3376,24 @@ fun SourcesScreen(
                                     }
                                     Spacer(Modifier.width(10.dp))
                                 }
-                                Text(league, color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    league,
+                                    color = if (focused) BgDark else Color.White,
+                                    fontSize = 14.sp,
+                                    fontWeight = if (focused || isFav) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                             Spacer(Modifier.width(8.dp))
                             Icon(
                                 imageVector = if (isFav) Icons.Default.Star else Icons.Outlined.StarBorder,
                                 contentDescription = null,
-                                tint = if (isFav) GoldStar else MutedText
+                                tint = when {
+                                    isFav -> GoldStar
+                                    focused -> BgDark.copy(alpha = 0.6f)
+                                    else -> MutedText
+                                }
                             )
                         }
                     }
@@ -3305,7 +3465,7 @@ fun TvTextField(
             }
         } else null,
         singleLine = true,
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(12.dp),
         interactionSource = interactionSource,
         visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -3359,7 +3519,7 @@ fun TvTextField(
             },
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = activeBorderColor,
-            unfocusedBorderColor = Color(0xFF475569),
+            unfocusedBorderColor = HairlineBorder,
             focusedLabelColor = activeBorderColor,
             unfocusedLabelColor = MutedText,
             focusedTextColor = Color.White,
@@ -3367,8 +3527,8 @@ fun TvTextField(
             focusedPlaceholderColor = MutedText,
             unfocusedPlaceholderColor = MutedText,
             cursorColor = if (isEditing) AccentGreen else Color.Transparent,
-            focusedContainerColor = Color.Transparent,
-            unfocusedContainerColor = Color.Transparent
+            focusedContainerColor = Color.White.copy(alpha = 0.08f),
+            unfocusedContainerColor = Color.White.copy(alpha = 0.05f)
         )
     )
 }
@@ -3522,7 +3682,7 @@ fun LineupPlayerRow(player: com.soccertv.app.data.LineupPlayer, isStarter: Boole
                     modifier = Modifier
                         .size(28.dp)
                         .background(
-                            color = if (isStarter) AccentGreen.copy(alpha = 0.2f) else Color(0xFF243044),
+                            color = if (isStarter) AccentGreen.copy(alpha = 0.2f) else GlassTint,
                             shape = CircleShape
                         ),
                     contentAlignment = Alignment.Center
@@ -3899,7 +4059,7 @@ fun JogaSplashScreen(
                     .width(210.dp)
                     .height(4.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF1E293B))
+                    .background(CardDark)
                     .graphicsLayer { alpha = loaderAlpha.value }
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
