@@ -52,11 +52,13 @@ class PlayerActivity : ComponentActivity() {
     private var activeUrl: String = ""
     private var channelName: String = ""
     private var channelLogo: String = ""
-    private var channelIds: List<String> = emptyList()
-    private var channelUrls: List<String> = emptyList()
-    private var channelNames: List<String> = emptyList()
-    private var channelLogos: List<String> = emptyList()
+    private var channelIds: MutableList<String> = mutableListOf()
+    private var channelUrls: MutableList<String> = mutableListOf()
+    private var channelNames: MutableList<String> = mutableListOf()
+    private var channelLogos: MutableList<String> = mutableListOf()
     private var favoriteChannelIds: MutableSet<String> = linkedSetOf()
+    private var isFavoritesList: Boolean = false
+    private var lastRemovedIndex: Int = 0
     private var currentIndex: Int = 0
     private var triedHlsFallback = false
     private var userPaused = false
@@ -93,6 +95,7 @@ class PlayerActivity : ComponentActivity() {
 
     // TiviMate-style translucent left channel drawer (opened on LEFT or Channels button)
     private lateinit var channelDrawer: LinearLayout
+    private lateinit var drawerHeader: TextView
     private lateinit var drawerListView: ListView
     private var drawerAdapter: BaseAdapter? = null
 
@@ -179,16 +182,16 @@ class PlayerActivity : ComponentActivity() {
         currentUrl = intent.getStringExtra(EXTRA_URL) ?: ""
         channelName = intent.getStringExtra(EXTRA_NAME) ?: "Live Stream"
         channelLogo = intent.getStringExtra(EXTRA_LOGO) ?: ""
-        channelIds = intent.getStringArrayListExtra(EXTRA_IDS) ?: listOf(currentId)
-        channelUrls = intent.getStringArrayListExtra(EXTRA_URLS) ?: listOf(currentUrl)
-        channelNames = intent.getStringArrayListExtra(EXTRA_NAMES) ?: listOf(channelName)
-        channelLogos = intent.getStringArrayListExtra(EXTRA_LOGOS) ?: List(channelUrls.size) { channelLogo }
+        channelIds = (intent.getStringArrayListExtra(EXTRA_IDS) ?: listOf(currentId)).toMutableList()
+        channelUrls = (intent.getStringArrayListExtra(EXTRA_URLS) ?: listOf(currentUrl)).toMutableList()
+        channelNames = (intent.getStringArrayListExtra(EXTRA_NAMES) ?: listOf(channelName)).toMutableList()
+        channelLogos = (intent.getStringArrayListExtra(EXTRA_LOGOS) ?: List(channelUrls.size) { channelLogo }).toMutableList()
         currentIndex = intent.getIntExtra(EXTRA_INDEX, 0).coerceIn(0, maxOf(0, channelUrls.size - 1))
         if (channelUrls.isEmpty()) {
-            channelIds = listOf(currentId)
-            channelUrls = listOf(currentUrl)
-            channelNames = listOf(channelName)
-            channelLogos = listOf(channelLogo)
+            channelIds = mutableListOf(currentId)
+            channelUrls = mutableListOf(currentUrl)
+            channelNames = mutableListOf(channelName)
+            channelLogos = mutableListOf(channelLogo)
             currentIndex = 0
         }
         currentId = channelIds.getOrElse(currentIndex) { currentId }
@@ -448,7 +451,7 @@ class PlayerActivity : ComponentActivity() {
             )
             visibility = View.GONE
         }
-        val drawerHeader = TextView(this).apply {
+        drawerHeader = TextView(this).apply {
             text = "Channels (${channelNames.size})"
             setTextColor(Color.rgb(34, 197, 94))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
@@ -555,7 +558,8 @@ class PlayerActivity : ComponentActivity() {
                     row.tag = RowHolder(activeBar, logoImg, numTv, nameTv, liveDot)
                 }
 
-                val isCurrent = position == currentIndex
+                val isCurrent = currentId.isNotBlank() && channelIds.getOrNull(position) == currentId ||
+                    (currentId.isBlank() && position == currentIndex)
                 val chName = channelNames[position]
                 val logoUrl = channelLogos.getOrNull(position).orEmpty()
 
@@ -614,6 +618,8 @@ class PlayerActivity : ComponentActivity() {
                 .getOrDefault(emptySet())
             favoriteChannelIds.clear()
             favoriteChannelIds.addAll(savedFavs)
+            isFavoritesList = channelIds.isNotEmpty() &&
+                channelIds.all { it.isNotBlank() && it in savedFavs }
             updateControlsUi()
         }
         updateCurrentChannelLogos()
@@ -634,10 +640,37 @@ class PlayerActivity : ComponentActivity() {
 
     private fun toggleCurrentChannelFavorite() {
         val chId = currentId.ifBlank { return }
+        val removedNow: Boolean
         if (chId in favoriteChannelIds) {
             favoriteChannelIds.remove(chId)
+            removedNow = true
         } else {
             favoriteChannelIds.add(chId)
+            removedNow = false
+        }
+        if (isFavoritesList) {
+            if (removedNow) {
+                val idx = channelIds.indexOf(chId)
+                if (idx >= 0) {
+                    lastRemovedIndex = idx
+                    channelIds.removeAt(idx)
+                    channelUrls.removeAt(idx)
+                    channelNames.removeAt(idx)
+                    channelLogos.removeAt(idx)
+                    currentIndex = -1
+                }
+            } else {
+                if (chId !in channelIds) {
+                    val insertAt = lastRemovedIndex.coerceIn(0, channelIds.size)
+                    channelIds.add(insertAt, chId)
+                    channelUrls.add(insertAt, currentUrl)
+                    channelNames.add(insertAt, channelName)
+                    channelLogos.add(insertAt, channelLogo)
+                    currentIndex = insertAt
+                }
+            }
+            drawerHeader.text = "Channels (${channelNames.size})"
+            drawerAdapter?.notifyDataSetChanged()
         }
         val cb = onFavoriteChannelToggled
         if (cb != null) {
@@ -708,7 +741,9 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun updateControlsUi() {
-        val pos = if (channelUrls.size > 1) " (${currentIndex + 1}/${channelUrls.size})" else ""
+        val pos = if (channelUrls.size > 1 && currentIndex in channelUrls.indices) {
+            " (${currentIndex + 1}/${channelUrls.size})"
+        } else ""
         barChannelTitle.text = "$channelName$pos"
         val metaParts = buildList {
             if (streamSpecBadge.isNotBlank()) add(streamSpecBadge)
@@ -926,9 +961,14 @@ class PlayerActivity : ComponentActivity() {
     private fun openDrawer() {
         closeControlsBar()
         infoToastBar.visibility = View.GONE
+        drawerHeader.text = "Channels (${channelNames.size})"
         drawerAdapter?.notifyDataSetChanged()
         channelDrawer.visibility = View.VISIBLE
-        drawerListView.setSelection(currentIndex)
+        if (channelNames.isNotEmpty()) {
+            val sel = if (currentIndex in channelNames.indices) currentIndex
+            else lastRemovedIndex.coerceIn(0, channelNames.lastIndex)
+            drawerListView.setSelection(sel)
+        }
         drawerListView.requestFocus()
     }
 
@@ -956,6 +996,15 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun switchChannel(delta: Int) {
+        if (channelUrls.isEmpty()) {
+            rebufferStream()
+            return
+        }
+        if (currentIndex !in channelUrls.indices) {
+            val startAt = lastRemovedIndex.coerceIn(0, channelUrls.lastIndex)
+            jumpToChannel(startAt)
+            return
+        }
         if (channelUrls.size <= 1) {
             rebufferStream()
             return
